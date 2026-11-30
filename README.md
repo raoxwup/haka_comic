@@ -51,14 +51,3 @@
 > 项目的 Apple 平台最低部署版本为 iOS 15.0 / macOS 12.0。
 > Linux 构建需要 `libgtk-3-dev`、`libx11-dev` 和 `libxi-dev`。
 > Android 暂时保留 `android.builtInKotlin=false` / `android.newDsl=false`，以兼容尚未迁移至 AGP 9 内建 Kotlin 的插件；未来升级 Flutter 时需重新评估。
-
----
-
-## ⚠️ 免责声明
-
-1. 本项目为**非官方第三方应用**，与哔咔漫画官方无任何关联
-2. 仅用于**技术交流与学习**目的，禁止用于商业用途
-3. 使用本软件产生的一切后果由使用者自行承担
-4. 资源内容版权归原作者及平台所有，请于下载后 24 小时内删除
-
----
