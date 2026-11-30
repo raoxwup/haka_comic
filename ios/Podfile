@@ -1,4 +1,4 @@
-# Flutter 3.47 supports iOS 15 and newer.
+# The app targets iOS 15 and newer.
 platform :ios, '15.0'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.

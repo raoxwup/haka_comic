@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -13,7 +14,6 @@ import 'package:haka_comic/providers/theme_color_provider.dart';
 import 'package:haka_comic/providers/theme_mode_provider.dart';
 import 'package:haka_comic/providers/user_provider.dart';
 import 'package:haka_comic/router/app_router.dart';
-import 'package:haka_comic/utils/common.dart';
 import 'package:haka_comic/startup_prepare.dart';
 import 'package:haka_comic/utils/extension.dart';
 import 'package:haka_comic/utils/request/request.dart';
@@ -29,25 +29,26 @@ void main(List<String> args) {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
-      StartupPrepare.prepare()
-          .then(
-            (_) => runApp(
-              MultiProvider(
-                providers: [
-                  ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
-                  ChangeNotifierProvider(create: (_) => ThemeColorProvider()),
-                  ChangeNotifierProvider(create: (_) => SearchProvider()),
-                  ChangeNotifierProvider(create: (_) => UserProvider()),
-                  ChangeNotifierProvider(
-                    create: (_) => BlockProvider(),
-                    lazy: false,
-                  ),
-                ],
-                child: const App(),
-              ),
-            ),
-          )
-          .wait();
+      await StartupPrepare.prepare();
+      final desktopWindow = prepareDesktopWindow();
+      if (desktopWindow != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          desktopWindow.show();
+          desktopWindow.focus();
+        });
+      }
+      runApp(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => ThemeModeProvider()),
+            ChangeNotifierProvider(create: (_) => ThemeColorProvider()),
+            ChangeNotifierProvider(create: (_) => SearchProvider()),
+            ChangeNotifierProvider(create: (_) => UserProvider()),
+            ChangeNotifierProvider(create: (_) => BlockProvider(), lazy: false),
+          ],
+          child: App(desktopWindow: desktopWindow),
+        ),
+      );
     },
     (Object error, StackTrace stackTrace) {
       Log.f('runZonedGuarded', error: error, stackTrace: stackTrace);
@@ -56,13 +57,18 @@ void main(List<String> args) {
 }
 
 class App extends StatefulWidget {
-  const App({super.key});
+  const App({super.key, this.desktopWindow});
+
+  final Window? desktopWindow;
 
   @override
   State<App> createState() => _AppState();
 }
 
-class _AppState extends State<App> with WindowListener, RequestMixin {
+class _AppState extends State<App> with RequestMixin {
+  late final _desktopWindow = widget.desktopWindow;
+  ListenerId? _windowListenerId;
+
   late final _handler = checkIsUpdated.useRequest(
     manual: !AppConf().checkUpdate,
     onSuccess: (v) async {
@@ -112,8 +118,11 @@ class _AppState extends State<App> with WindowListener, RequestMixin {
     // 清理图片宽高缓存
     ImagesHelper().trim();
 
-    if (isDesktop) {
-      windowManager.addListener(this);
+    final window = _desktopWindow;
+    if (window != null) {
+      _windowListenerId = window.addListener(
+        (event) => _onWindowEvent(window, event),
+      );
     }
 
     if (AppConf().needAuth) {
@@ -125,40 +134,40 @@ class _AppState extends State<App> with WindowListener, RequestMixin {
 
   @override
   void dispose() {
-    if (isDesktop) {
-      windowManager.removeListener(this);
+    final listenerId = _windowListenerId;
+    if (listenerId != null) {
+      _desktopWindow?.removeListener(listenerId);
     }
     super.dispose();
   }
 
-  @override
-  void onWindowMoved() => _saveWindowState();
-  @override
-  void onWindowResized() => _saveWindowState();
-  @override
-  void onWindowMaximize() => _saveWindowState();
-  @override
-  void onWindowUnmaximize() => _saveWindowState();
-  @override
-  void onWindowEnterFullScreen() => _saveWindowState();
-  @override
-  void onWindowLeaveFullScreen() => _saveWindowState();
-  @override
-  void onWindowFocus() => setState(() {});
+  void _onWindowEvent(Window window, WindowEvent event) {
+    switch (event) {
+      case WindowFocusedEvent():
+        setState(() {});
+      case WindowMovedEvent() ||
+          WindowResizedEvent() ||
+          WindowMaximizedEvent() ||
+          WindowRestoredEvent() ||
+          WindowEnteredFullScreenEvent() ||
+          WindowExitedFullScreenEvent():
+        _saveWindowState(window);
+      default:
+        break;
+    }
+  }
 
-  Future<void> _saveWindowState() async {
+  void _saveWindowState(Window window) {
     final conf = AppConf();
-
-    final isFullScreen = await windowManager.isFullScreen();
+    final isFullScreen = window.isFullScreen;
     conf.windowFullscreen = isFullScreen;
 
     if (!isFullScreen) {
-      final position = await windowManager.getPosition();
-      final size = await windowManager.getSize();
-      conf.windowX = position.dx;
-      conf.windowY = position.dy;
-      conf.windowWidth = size.width;
-      conf.windowHeight = size.height;
+      final bounds = window.bounds.toRect();
+      conf.windowX = bounds.left;
+      conf.windowY = bounds.top;
+      conf.windowWidth = bounds.width;
+      conf.windowHeight = bounds.height;
     }
   }
 

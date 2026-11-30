@@ -1,6 +1,6 @@
 @file:Suppress("DEPRECATION")
 
-// Flutter 3.47 still uses AGP 9 legacy DSL (android.newDsl=false) for third-party plugins.
+// Keep the AGP 9 legacy DSL for third-party plugins that still use it.
 import java.util.Properties
 import java.io.FileInputStream
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
