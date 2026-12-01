@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Environment
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.system.Os
+import android.system.OsConstants
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -63,12 +65,13 @@ class FolderPickerPlugin(
                     )
                     entry != null && !entry.isDirectory && isNonEmptyDocument(entry)
                 }
-                "directoryExists" -> runStorageCall(result) {
+                "directoryExists", "entryExists" -> runStorageCall(result) {
                     val relativePath = requireRelativePath(call)
                     if (relativePath.isBlank()) {
                         true
                     } else {
-                        resolveEntry(requireTreeUri(call), relativePath)?.isDirectory == true
+                        val entry = resolveEntry(requireTreeUri(call), relativePath)
+                        entry != null && (call.method == "entryExists" || entry.isDirectory)
                     }
                 }
                 "writeFile" -> runStorageCall(result) {
@@ -88,6 +91,9 @@ class FolderPickerPlugin(
                             ?: throw IllegalArgumentException("sourcePath is required"),
                         operationId = call.argument<String>("operationId"),
                     )
+                }
+                "copyMigrationDirectory" -> runStorageCall(result) {
+                    copyMigrationDirectory(call)
                 }
                 "materializeDirectory" -> runStorageCall(result) {
                     materializeDirectory(
@@ -381,7 +387,7 @@ class FolderPickerPlugin(
                     ),
                 )
             }
-        }
+        } ?: throw IllegalStateException("Unable to list directory $parentDocumentUri")
 
         return result
     }
@@ -579,9 +585,7 @@ class FolderPickerPlugin(
 
         val destinationParts = pathParts(relativePath)
         val session = SafWriteSession(treeUri)
-        var copiedFiles = 0L
-        var copiedBytes = 0L
-        var lastProgressAt = SystemClock.elapsedRealtime()
+        val progress = CopyProgress(operationId)
 
         fun copyDirectory(directory: File, childParts: List<String>) {
             val children = directory.listFiles()
@@ -599,20 +603,155 @@ class FolderPickerPlugin(
                     parts = destinationParts + childParts + child.name,
                     source = child,
                 )
-                copiedFiles += 1
-                copiedBytes += fileSize
-
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastProgressAt >= COPY_PROGRESS_INTERVAL_MS) {
-                    notifyCopyProgress(operationId, copiedFiles, copiedBytes)
-                    lastProgressAt = now
-                }
+                progress.fileCopied(fileSize)
             }
         }
 
         copyDirectory(source, emptyList())
-        notifyCopyProgress(operationId, copiedFiles, copiedBytes)
-        return mapOf("copiedFiles" to copiedFiles, "copiedBytes" to copiedBytes)
+        return progress.finish()
+    }
+
+    private inner class CopyProgress(private val operationId: String?) {
+        private var files = 0L
+        private var bytes = 0L
+        private var lastReport = SystemClock.elapsedRealtime()
+
+        fun fileCopied(size: Long) {
+            files++
+            bytes += size
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastReport >= COPY_PROGRESS_INTERVAL_MS) {
+                notifyCopyProgress(operationId, files, bytes)
+                lastReport = now
+            }
+        }
+
+        fun finish(): Map<String, Long> {
+            notifyCopyProgress(operationId, files, bytes)
+            return mapOf("copiedFiles" to files, "copiedBytes" to bytes)
+        }
+    }
+
+    private fun copyMigrationDirectory(call: MethodCall): Map<String, Long> {
+        val name = call.argument<String>("folderName") ?: error("Missing folder name")
+        require(name.isNotBlank() && sanitizeForPath(name) == name)
+        val sourceTree = call.argument<String>("sourceTreeUri")?.let(Uri::parse)
+        val targetTree = call.argument<String>("destinationTreeUri")?.let(Uri::parse)
+        val source = if (sourceTree == null) {
+            Uri.fromFile(File(requireNotNull(call.argument<String>("sourceRootPath")), name))
+        } else {
+            requirePersistedPermission(sourceTree, requireWrite = false)
+            resolveEntry(sourceTree, name)?.takeIf { it.isDirectory }?.documentUri
+                ?: error("Missing source directory $name")
+        }
+        val parent = if (targetTree == null) {
+            Uri.fromFile(File(requireNotNull(call.argument<String>("destinationRootPath"))))
+        } else {
+            requirePersistedPermission(targetTree, requireWrite = true)
+            rootDocumentUri(targetTree)
+        }
+        val target = createMigrationChild(targetTree, parent, name, directory = true)
+        // Recovery owns only the exact folder name recorded in the migration journal.
+        if (targetTree != null && queryDisplayName(target) != name) {
+            DocumentsContract.deleteDocument(activity.contentResolver, target)
+            error("Provider changed the target folder name: $name")
+        }
+        val resolver = activity.contentResolver
+        val progress = CopyProgress(call.argument<String>("operationId"))
+        val buffer = ByteArray(128 * 1024)
+
+        fun targetId(uri: Uri): String = if (targetTree == null) {
+            requireNotNull(uri.path)
+        } else {
+            DocumentsContract.getDocumentId(uri)
+        }
+
+        fun copyDirectory(from: Uri, to: Uri) {
+            val expected = mutableMapOf<String, DocumentEntry>()
+            val names = mutableSetOf<String>()
+            for (entry in migrationChildren(sourceTree, from)) {
+                val name = if (sourceTree == null) entry.displayName else sanitizeForPath(entry.displayName)
+                val partial = if (sourceTree == null) {
+                    name.endsWith(".part")
+                } else {
+                    isTemporaryFileName(entry.displayName)
+                }
+                if (!entry.isDirectory && partial) continue
+                require(name.isNotEmpty() && sanitizeForPath(name) == name && names.add(name)) {
+                    "Invalid or duplicate source file name: $name"
+                }
+                val child = createMigrationChild(targetTree, to, name, entry.isDirectory)
+                val id = targetId(child)
+                check(id !in expected) { "Destination reused a document: $name" }
+                if (entry.isDirectory) {
+                    copyDirectory(entry.documentUri, child)
+                    expected[id] = entry.copy(displayName = name)
+                    continue
+                }
+                val bytes = requireNotNull(resolver.openInputStream(entry.documentUri)).use { input ->
+                    requireNotNull(resolver.openOutputStream(child, "wt")).use { output ->
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            total += count
+                        }
+                        total
+                    }
+                }
+                check(entry.size <= 0 || bytes == entry.size) { "Source size changed: $name" }
+                expected[id] = entry.copy(displayName = name, size = bytes)
+                progress.fileCopied(bytes)
+            }
+
+            // List once per directory to check persisted names and sizes in a single query.
+            for (actual in migrationChildren(targetTree, to)) {
+                val original = expected.remove(targetId(actual.documentUri))
+                    ?: error("Unexpected file in $to")
+                check(actual.isDirectory == original.isDirectory)
+                if (!actual.isDirectory) {
+                    val size = if (targetTree == null) actual.size else documentSize(actual)
+                    check(size == original.size) { "File size mismatch: ${original.displayName}" }
+                }
+                if (actual.displayName != original.displayName) {
+                    // Some document providers append a MIME extension on creation.
+                    check(targetTree != null)
+                    val renamed = DocumentsContract.renameDocument(
+                        resolver, actual.documentUri, original.displayName,
+                    )
+                    check(renamed != null && queryDisplayName(renamed) == original.displayName) {
+                        "Provider changed the file name: ${original.displayName}"
+                    }
+                }
+            }
+            check(expected.isEmpty()) { "Missing files in $to" }
+        }
+
+        copyDirectory(source, target)
+        return progress.finish()
+    }
+
+    private fun migrationChildren(tree: Uri?, parent: Uri): List<DocumentEntry> {
+        if (tree != null) return queryChildren(tree, parent)
+        val children = File(requireNotNull(parent.path)).listFiles() ?: error("Cannot list $parent")
+        return children.map { file ->
+            val stat = Os.lstat(file.path)
+            val directory = OsConstants.S_ISDIR(stat.st_mode)
+            check(directory || OsConstants.S_ISREG(stat.st_mode)) { "Unsupported file: $file" }
+            DocumentEntry(Uri.fromFile(file), file.name, null, stat.st_size, directory)
+        }
+    }
+
+    private fun createMigrationChild(tree: Uri?, parent: Uri, name: String, directory: Boolean): Uri {
+        if (tree != null) {
+            val type = if (directory) DocumentsContract.Document.MIME_TYPE_DIR else mimeTypeFor(name)
+            return DocumentsContract.createDocument(activity.contentResolver, parent, type, name)
+                ?: error("Cannot create $name")
+        }
+        val file = File(requireNotNull(parent.path), name)
+        check(if (directory) file.mkdir() else file.createNewFile()) { "Cannot create $file" }
+        return Uri.fromFile(file)
     }
 
     private fun notifyCopyProgress(
@@ -705,6 +844,7 @@ class FolderPickerPlugin(
             throw IllegalArgumentException("Deleting the selected root is not allowed")
         }
         val entry = resolveEntry(treeUri, relativePath) ?: return
+        if (!entry.isDirectory) return
         if (!DocumentsContract.deleteDocument(activity.contentResolver, entry.documentUri)) {
             throw IllegalStateException("Unable to delete directory $relativePath")
         }

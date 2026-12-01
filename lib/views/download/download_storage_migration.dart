@@ -101,12 +101,20 @@ class DownloadStorageMigrator {
       ),
     );
 
+    final sourceStats = <String, NativeDirectoryStats>{};
     var totalBytes = 0;
     for (final folderName in folderNames) {
+      if (folderName.trim().isEmpty ||
+          folderName == '.' ||
+          folderName == '..' ||
+          folderName.contains(RegExp(r'[/\\]'))) {
+        throw FileSystemException('漫画目录名称无效', folderName);
+      }
       final stats = await source.directoryStats(folderName);
+      sourceStats[folderName] = stats;
       totalBytes += stats.totalBytes;
-      if (await destination.directoryExists(folderName)) {
-        throw FileSystemException('目标位置已存在同名漫画目录', folderName);
+      if (await destination.entryExists(folderName)) {
+        throw FileSystemException('目标位置已存在同名文件或目录', folderName);
       }
     }
 
@@ -130,50 +138,49 @@ class DownloadStorageMigrator {
           ),
         );
 
-        Directory? materialized;
-        try {
-          final sourcePath = source.absoluteFilePath(folderName);
-          final localSource = sourcePath != null
-              ? Directory(sourcePath)
-              : materialized = Directory(
-                  await source.materializeDirectory(folderName),
-                );
-
-          createdFolders.add(folderName);
-          await destination.copyLocalDirectoryInto(
-            source: localSource,
-            destinationRelativePath: folderName,
-            onProgress: (bytes) {
-              copiedBytes += bytes;
-              onProgress(
-                DownloadMigrationProgress(
-                  stage: DownloadMigrationStage.copying,
-                  copiedBytes: copiedBytes,
-                  totalBytes: totalBytes,
-                  currentFolder: folderName,
-                ),
-              );
-            },
-          );
-
-          final expected = await _localDirectoryStats(localSource);
+        void reportBytes(int bytes) {
+          copiedBytes += bytes;
           onProgress(
             DownloadMigrationProgress(
-              stage: DownloadMigrationStage.verifying,
+              stage: DownloadMigrationStage.copying,
               copiedBytes: copiedBytes,
               totalBytes: totalBytes,
               currentFolder: folderName,
             ),
           );
-          final actual = await destination.directoryStats(folderName);
-          if (actual.fileCount != expected.fileCount ||
-              actual.totalBytes != expected.totalBytes) {
-            throw FileSystemException('迁移后的文件校验失败', folderName);
-          }
-        } finally {
-          if (materialized != null && await materialized.exists()) {
-            await materialized.delete(recursive: true);
-          }
+        }
+
+        createdFolders.add(folderName);
+        NativeDirectoryStats? verified;
+        if (source.isAndroidSaf || destination.isAndroidSaf) {
+          verified = await NativeFolderPicker.copyMigrationDirectory(
+            folderName: folderName,
+            sourceTreeUri: source.androidTreeUri,
+            sourceRootPath: source.localRootPath,
+            destinationTreeUri: destination.androidTreeUri,
+            destinationRootPath: destination.localRootPath,
+            onProgress: reportBytes,
+          );
+        } else {
+          await destination.copyLocalDirectoryInto(
+            source: Directory(source.absoluteFilePath(folderName)!),
+            destinationRelativePath: folderName,
+            onProgress: reportBytes,
+          );
+        }
+        onProgress(
+          DownloadMigrationProgress(
+            stage: DownloadMigrationStage.verifying,
+            copiedBytes: copiedBytes,
+            totalBytes: totalBytes,
+            currentFolder: folderName,
+          ),
+        );
+        final actual = verified ?? await destination.directoryStats(folderName);
+        final expected = sourceStats[folderName]!;
+        if (actual.fileCount != expected.fileCount ||
+            actual.totalBytes != expected.totalBytes) {
+          throw FileSystemException('迁移后的文件校验失败', folderName);
         }
       }
 
@@ -237,22 +244,6 @@ class DownloadStorageMigrator {
       await markPendingMigrationCommitted();
     }
     return cleaned;
-  }
-
-  Future<NativeDirectoryStats> _localDirectoryStats(Directory directory) async {
-    var fileCount = 0;
-    var totalBytes = 0;
-    if (!await directory.exists()) {
-      return const NativeDirectoryStats(fileCount: 0, totalBytes: 0);
-    }
-
-    await for (final entity in directory.list(recursive: true)) {
-      if (entity is File && !entity.path.endsWith('.part')) {
-        fileCount += 1;
-        totalBytes += await entity.length();
-      }
-    }
-    return NativeDirectoryStats(fileCount: fileCount, totalBytes: totalBytes);
   }
 
   static Future<void> _writePendingMigration({
