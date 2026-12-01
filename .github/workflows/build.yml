@@ -120,6 +120,34 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libgtk-3-dev libx11-dev libxi-dev
 
+      - name: Prepare SQLite native libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SQLITE_TARGETS: x64.linux arm.android arm64.android x64.android
+        run: &prepare_sqlite |
+          set -euo pipefail
+
+          # Download the upstream release assets before Flutter's sqlite3 build hook runs.
+          version=$(yq -er '.packages.sqlite3.version' pubspec.lock)
+          release="https://api.github.com/repos/simolus3/sqlite3.dart/releases/tags/sqlite3-$version"
+          fetch=(curl --fail --silent --show-error --location --retry 4 --retry-all-errors)
+          fetch+=(-H "Authorization: Bearer $GH_TOKEN")
+          metadata=$("${fetch[@]}" -H 'Accept: application/vnd.github+json' "$release")
+
+          for target in $SQLITE_TARGETS; do
+            name="libsqlite3.$target.so"
+            url=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .url' <<<"$metadata")
+            digest=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .digest | capture("^sha256:(?<hash>[0-9a-f]{64})$").hash' <<<"$metadata")
+            file="$RUNNER_TEMP/$name"
+            "${fetch[@]}" -H 'Accept: application/octet-stream' --output "$file" "$url"
+            printf '%s  %s\n' "$digest" "$file" | sha256sum -c -
+
+            # The hook independently checks the full hash embedded in the locked Dart package.
+            cache_dir=".dart_tool/hooks_runner/shared/sqlite3/build/download-${digest:0:8}"
+            mkdir -p "$cache_dir"
+            mv "$file" "$cache_dir/libsqlite3.so"
+          done
+
       - name: Prepare Flutter project
         run: |
           flutter pub get --enforce-lockfile
@@ -473,18 +501,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libgtk-3-dev libx11-dev libxi-dev clang cmake pkg-config
 
-      - name: Fetch SQLite for Linux x64
-        if: matrix.flutter_arch == 'x64'
-        run: |
-          version=$(yq -er '.packages.sqlite3.version' pubspec.lock)
-          asset="$RUNNER_TEMP/libsqlite3.x64.linux.so"
-          curl --fail --location --retry 4 --retry-all-errors --output "$asset" \
-            "https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-$version/libsqlite3.x64.linux.so"
-          # The sqlite3 hook rechecks the full SHA-256 before using this file.
-          digest=$(sha256sum "$asset" | cut -d' ' -f1)
-          cache_dir=".dart_tool/hooks_runner/shared/sqlite3/build/download-${digest:0:8}"
-          mkdir -p "$cache_dir"
-          mv "$asset" "$cache_dir/libsqlite3.so"
+      - name: Prepare SQLite native library
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SQLITE_TARGETS: ${{ matrix.flutter_arch }}.linux
+        run: *prepare_sqlite
 
       - name: Prepare Flutter project
         run: |
