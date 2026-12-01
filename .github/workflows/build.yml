@@ -131,9 +131,10 @@ jobs:
         run: |
           apk_dir=build/app/outputs/flutter-apk
           mkdir -p artifacts
-          flutter build apk --release --no-pub
+          # Let Flutter regenerate the plugin registrant in release mode.
+          flutter build apk --release
           mv "$apk_dir/app-release.apk" "artifacts/app-universal-release-v$APP_VERSION.apk"
-          flutter build apk --release --no-pub --split-per-abi
+          flutter build apk --release --split-per-abi
           for abi in armeabi-v7a arm64-v8a x86_64; do
             mv "$apk_dir/app-$abi-release.apk" "artifacts/app-$abi-release-v$APP_VERSION.apk"
           done
@@ -472,6 +473,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libgtk-3-dev libx11-dev libxi-dev clang cmake pkg-config
 
+      - name: Fetch SQLite for Linux x64
+        if: matrix.flutter_arch == 'x64'
+        run: |
+          version=$(yq -er '.packages.sqlite3.version' pubspec.lock)
+          asset="$RUNNER_TEMP/libsqlite3.x64.linux.so"
+          curl --fail --location --retry 4 --retry-all-errors --output "$asset" \
+            "https://github.com/simolus3/sqlite3.dart/releases/download/sqlite3-$version/libsqlite3.x64.linux.so"
+          # The sqlite3 hook rechecks the full SHA-256 before using this file.
+          digest=$(sha256sum "$asset" | cut -d' ' -f1)
+          cache_dir=".dart_tool/hooks_runner/shared/sqlite3/build/download-${digest:0:8}"
+          mkdir -p "$cache_dir"
+          mv "$asset" "$cache_dir/libsqlite3.so"
+
       - name: Prepare Flutter project
         run: |
           flutter pub get --enforce-lockfile
@@ -479,9 +493,14 @@ jobs:
           dart script/prebuild_inject_font.dart
 
       - name: Build Linux Release
+        id: linux_release
         run: |
           flutter build linux --release --no-pub
           ldd build/linux/${{ matrix.flutter_arch }}/release/bundle/haka_comic
+
+      - name: Show SQLite hook errors
+        if: failure() && steps.linux_release.outcome == 'failure'
+        run: find .dart_tool/hooks_runner/sqlite3 -name stderr.txt -type f -exec cat {} \;
 
       - name: Package Linux Deb
         shell: bash
