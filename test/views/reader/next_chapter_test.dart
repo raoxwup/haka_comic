@@ -55,6 +55,9 @@ void main() {
   }
 
   final button = find.byType(FloatingActionButton);
+  final outline = find.byWidgetPredicate(
+    (widget) => widget is CustomPaint && widget.size == const Size.square(56),
+  );
 
   testWidgets(
     'dragging saves the relative position and tapping still advances',
@@ -94,5 +97,66 @@ void main() {
     await tester.drag(button, const Offset(-3000, -3000));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(button), const Offset(28, 48));
+  });
+
+  testWidgets('dragging near the outline snaps home and saves on release', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.padding = const FakeViewPadding(right: 8, bottom: 20);
+    addTearDown(tester.view.reset);
+    AppConf().nextChapterButtonPosition = FractionalOffset.center;
+    await openReader(tester);
+
+    const home = Offset(348, 736);
+    expect(outline, findsNothing);
+    final drag = await tester.startGesture(tester.getCenter(button));
+    await drag.moveBy(const Offset(60, 60));
+    await tester.pump();
+    expect(tester.getRect(outline).center, home);
+
+    await drag.moveTo(home - const Offset(12, 10));
+    await tester.pump();
+    expect(tester.getCenter(button), home);
+
+    // Several small moves must accumulate even while the button is snapped.
+    for (var i = 0; i < 4; i++) {
+      await drag.moveBy(const Offset(-6, 0));
+      await tester.pump();
+    }
+    expect(tester.getCenter(button), home - const Offset(36, 10));
+    await drag.moveTo(home - const Offset(6, 8));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(outline, findsNothing);
+    expect(tester.getCenter(button), home);
+    await AppConf.initialize();
+    expect(AppConf().nextChapterButtonPosition, FractionalOffset.bottomRight);
+  });
+
+  testWidgets('an interrupted drag hides the outline until the next drag', (
+    tester,
+  ) async {
+    AppConf().nextChapterButtonPosition = FractionalOffset.center;
+    await openReader(tester);
+    final start = tester.getCenter(button);
+    final drag = await tester.startGesture(start);
+    await drag.moveBy(const Offset(40, 40));
+    await tester.pump();
+    final home = tester.getCenter(outline);
+    await drag.moveTo(home - const Offset(8, 8));
+    await tester.pump();
+    expect(tester.getCenter(button), home);
+    await drag.cancel();
+    await tester.pumpAndSettle();
+    expect(outline, findsNothing);
+    final nextDrag = await tester.startGesture(tester.getCenter(button));
+    await nextDrag.moveBy(const Offset(-60, -60));
+    await tester.pump();
+    expect(tester.getCenter(outline), home);
+    await nextDrag.up();
+    await tester.pumpAndSettle();
+    expect(outline, findsNothing);
   });
 }

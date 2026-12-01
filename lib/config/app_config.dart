@@ -9,6 +9,7 @@ import 'package:haka_comic/views/reader/state/read_mode.dart';
 import 'package:haka_comic/views/settings/browse_mode.dart';
 
 class AppConf {
+  static const defaultNextChapterButtonPosition = FractionalOffset.bottomRight;
   static final AppConf instance = AppConf._internal();
 
   AppConf._internal();
@@ -119,7 +120,8 @@ class AppConf {
   bool _menuLocked = false;
 
   /// 下一章按钮在阅读器可拖动范围内的相对位置。
-  FractionalOffset _nextChapterButtonPosition = FractionalOffset.bottomRight;
+  FractionalOffset _nextChapterButtonPosition =
+      defaultNextChapterButtonPosition;
 
   /// 下载页面排序规则
   DownloadTaskSortOrder _downloadTaskSortOrder =
@@ -575,7 +577,7 @@ FractionalOffset _decodeNextChapterButtonPosition(List<String>? value) {
       return FractionalOffset(dx, dy);
     }
   }
-  return FractionalOffset.bottomRight;
+  return AppConf.defaultNextChapterButtonPosition;
 }
 
 ({String path, String? bookmark})? _decodeDesktopDownloadLocation(
