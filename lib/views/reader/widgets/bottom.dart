@@ -4,9 +4,12 @@ import 'package:haka_comic/views/reader/providers/reader_provider.dart';
 import 'package:haka_comic/utils/extension.dart';
 import 'package:haka_comic/utils/ui.dart';
 import 'package:haka_comic/widgets/deferred_blur.dart';
+import 'package:provider/provider.dart';
 
 const kBottomBarHeight = 105.0;
 const kBottomBarBottom = 15.0;
+
+enum _SliderVisibility { hidden, visible }
 
 /// 底部工具栏
 class ReaderBottom extends StatefulWidget {
@@ -20,78 +23,62 @@ class _ReaderBottomState extends State<ReaderBottom>
     with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
-    final bottom = context.bottom;
-
+    final inset = context.bottom;
     final isM1 = UiMode.m1(context);
-
     final showToolbar = context.selector((p) => p.showToolbar);
-
-    if (isM1) {
-      return AnimatedPositioned(
-        bottom: showToolbar ? 0 : -(bottom + kBottomBarHeight),
+    final shownBottom = isM1 ? 0.0 : kBottomBarBottom;
+    final hiddenBottom = -(inset + kBottomBarHeight + shownBottom);
+    final bar = DeferredBlur(
+      active: showToolbar,
+      borderRadius: isM1 ? BorderRadius.zero : BorderRadius.circular(32),
+      child: Container(
+        width: isM1 ? null : 550,
+        padding: isM1
+            ? EdgeInsets.fromLTRB(12, 8, 12, inset)
+            : const EdgeInsets.symmetric(horizontal: 35, vertical: 8),
+        color: context.colorScheme.secondaryContainer.withValues(alpha: 0.6),
+        child: _buildContent(context),
+      ),
+    );
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: showToolbar ? shownBottom : hiddenBottom),
+      duration: const Duration(milliseconds: 250),
+      child: isM1 ? bar : RepaintBoundary(child: Center(child: bar)),
+      builder: (context, bottom, child) => Positioned(
+        bottom: bottom,
         left: 0,
         right: 0,
-        height: bottom + kBottomBarHeight,
-        duration: const Duration(milliseconds: 250),
-        child: DeferredBlur(
-          active: showToolbar,
-          child: Container(
-            padding: EdgeInsets.fromLTRB(12, 8, 12, bottom),
-            decoration: BoxDecoration(
-              color: context.colorScheme.secondaryContainer.withValues(
-                alpha: 0.6,
-              ),
-            ),
-            child: _buildContent(context, showToolbar: showToolbar),
-          ),
-        ),
-      );
-    }
-
-    return AnimatedPositioned(
-      bottom: showToolbar
-          ? kBottomBarBottom
-          : -(bottom + kBottomBarBottom + kBottomBarHeight),
-      left: 0,
-      right: 0,
-      height: kBottomBarHeight,
-      duration: const Duration(milliseconds: 250),
-      child: RepaintBoundary(
-        child: Align(
-          alignment: Alignment.center,
-          child: DeferredBlur(
-            active: showToolbar,
-            borderRadius: BorderRadius.circular(32),
-            child: Container(
-              width: 550,
-              padding: const EdgeInsets.symmetric(horizontal: 35, vertical: 8),
-              decoration: BoxDecoration(
-                color: context.colorScheme.secondaryContainer.withValues(
-                  alpha: 0.6,
-                ),
-              ),
-              child: _buildContent(context, showToolbar: showToolbar),
-            ),
-          ),
+        height: kBottomBarHeight + (isM1 ? inset : 0),
+        // Slider 的数值提示位于页面 Overlay。只在工具栏完全展开时挂载滑块，
+        // 避免它被视口裁剪后，Windows 无障碍树仍收到提示节点的更新。
+        child: Provider<_SliderVisibility>.value(
+          value: showToolbar && bottom == shownBottom
+              ? _SliderVisibility.visible
+              : _SliderVisibility.hidden,
+          child: child!,
         ),
       ),
     );
   }
 
-  Widget _buildContent(BuildContext context, {required bool showToolbar}) {
+  Widget _slider(Widget child) => Consumer<_SliderVisibility>(
+    builder: (_, visibility, slider) => visibility == _SliderVisibility.visible
+        ? slider!
+        : const SizedBox(height: kMinInteractiveDimension),
+    child: child,
+  );
+
+  Widget _buildContent(BuildContext context) {
     final isPageTurning = context.selector((p) => p.isPageTurning);
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),
       child: isPageTurning
           ? _buildPageTurnContent(context)
-          : _buildCommonContent(context, showPageSlider: showToolbar),
+          : _buildCommonContent(context),
     );
   }
 
-  Widget _buildCommonContent(
-    BuildContext context, {
-    required bool showPageSlider,
-  }) {
+  Widget _buildCommonContent(BuildContext context) {
     final isFirstChapter = context.selector((p) => p.isFirstChapter);
     final isLastChapter = context.selector((p) => p.isLastChapter);
 
@@ -118,11 +105,7 @@ class _ReaderBottomState extends State<ReaderBottom>
               icon: const Icon(Icons.skip_previous),
               onPressed: previousAction,
             ),
-            Expanded(
-              child: showPageSlider
-                  ? const PageSlider()
-                  : const SizedBox.shrink(),
-            ),
+            Expanded(child: _slider(const PageSlider())),
             IconButton.filledTonal(
               icon: const Icon(Icons.skip_next),
               onPressed: nextAction,
@@ -182,12 +165,14 @@ class _ReaderBottomState extends State<ReaderBottom>
           children: [
             const Text('间隔'),
             Expanded(
-              child: Slider(
-                value: interval.toDouble(),
-                min: 2,
-                max: 60,
-                divisions: 58,
-                onChanged: (v) => context.reader.updateInterval(v.round()),
+              child: _slider(
+                Slider(
+                  value: interval.toDouble(),
+                  min: 2,
+                  max: 60,
+                  divisions: 58,
+                  onChanged: (v) => context.reader.updateInterval(v.round()),
+                ),
               ),
             ),
             Text('$interval s'),
@@ -221,12 +206,14 @@ class _ReaderBottomState extends State<ReaderBottom>
           children: [
             const Text('速度'),
             Expanded(
-              child: Slider(
-                value: speed,
-                min: 0.5,
-                max: 10.0,
-                divisions: 19,
-                onChanged: (v) => context.reader.updateScrollSpeed(v),
+              child: _slider(
+                Slider(
+                  value: speed,
+                  min: 0.5,
+                  max: 10.0,
+                  divisions: 19,
+                  onChanged: (v) => context.reader.updateScrollSpeed(v),
+                ),
               ),
             ),
             Text('${speed.toStringAsFixed(1)}px'),

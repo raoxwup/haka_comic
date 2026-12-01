@@ -11,8 +11,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  material_ui: ^1.11.0
-  cupertino_icons: ^1.0.9
+  material_ui: ^1.12.0
+  cupertino_icons: ^2.0.0
   go_router: ^17.3.0
   shared_preferences: ^2.5.5
   dio: ^5.10.0

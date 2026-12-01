@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/painting.dart' show FractionalOffset;
 import 'package:haka_comic/network/utils.dart';
 import 'package:haka_comic/network/proxy_config.dart';
 import 'package:haka_comic/utils/shared_preferences_util.dart';
@@ -117,6 +118,9 @@ class AppConf {
   /// 菜单是否已锁定
   bool _menuLocked = false;
 
+  /// 下一章按钮在阅读器可拖动范围内的相对位置。
+  FractionalOffset _nextChapterButtonPosition = FractionalOffset.bottomRight;
+
   /// 下载页面排序规则
   DownloadTaskSortOrder _downloadTaskSortOrder =
       DownloadTaskSortOrder.oldestFirst;
@@ -192,6 +196,9 @@ class AppConf {
     instance._preloadImageCount =
         prefsWithCache.getInt('preloadImageCount') ?? 4;
     instance._menuLocked = prefsWithCache.getBool('menuLocked') ?? false;
+    instance._nextChapterButtonPosition = _decodeNextChapterButtonPosition(
+      prefsWithCache.getStringList('nextChapterButtonPosition'),
+    );
     instance._downloadTaskSortOrder = DownloadTaskSortOrder.fromName(
       prefsWithCache.getString('downloadTaskSortOrder'),
     );
@@ -430,6 +437,14 @@ class AppConf {
     SharedPreferencesUtil.prefsWithCache.setBool('menuLocked', value);
   }
 
+  set nextChapterButtonPosition(FractionalOffset value) {
+    _nextChapterButtonPosition = value;
+    SharedPreferencesUtil.prefsWithCache.setStringList(
+      'nextChapterButtonPosition',
+      [value.dx.toString(), value.dy.toString()],
+    );
+  }
+
   set downloadTaskSortOrder(DownloadTaskSortOrder value) {
     _downloadTaskSortOrder = value;
     SharedPreferencesUtil.prefsWithCache.setString(
@@ -538,6 +553,7 @@ class AppConf {
   bool get enablePageAnimation => _enablePageAnimation;
   int get preloadImageCount => _preloadImageCount;
   bool get menuLocked => _menuLocked;
+  FractionalOffset get nextChapterButtonPosition => _nextChapterButtonPosition;
   DownloadTaskSortOrder get downloadTaskSortOrder => _downloadTaskSortOrder;
   String? get desktopDownloadDirectory => _desktopDownloadDirectory;
   String? get desktopDownloadBookmark => _desktopDownloadBookmark;
@@ -549,6 +565,17 @@ class AppConf {
     _token = '';
     SharedPreferencesUtil.prefsWithCache.remove('token');
   }
+}
+
+FractionalOffset _decodeNextChapterButtonPosition(List<String>? value) {
+  if (value case [final x, final y]) {
+    final dx = double.tryParse(x);
+    final dy = double.tryParse(y);
+    if (dx != null && dx >= 0 && dx <= 1 && dy != null && dy >= 0 && dy <= 1) {
+      return FractionalOffset(dx, dy);
+    }
+  }
+  return FractionalOffset.bottomRight;
 }
 
 ({String path, String? bookmark})? _decodeDesktopDownloadLocation(
