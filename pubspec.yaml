@@ -83,7 +83,6 @@ flutter:
     - assets/images/random.jpg
     - assets/images/default_avatar.jpg
     - assets/images/foreground.png
-    - assets/icons/android/icon.png
     - assets/icons/pc/linux_icon.png
 
 # fonts:
