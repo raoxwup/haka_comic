@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:haka_comic/config/app_config.dart';
 import 'package:haka_comic/network/models.dart';
@@ -59,6 +61,53 @@ void main() {
     (widget) => widget is CustomPaint && widget.size == const Size.square(56),
   );
 
+  Future<TestGesture> holdButton(WidgetTester tester) async {
+    final gesture = await tester.startGesture(tester.getCenter(button));
+    await tester.pump(kLongPressTimeout);
+    return gesture;
+  }
+
+  testWidgets('swiping before the long press leaves the button in place', (
+    tester,
+  ) async {
+    final reader = await openReader(tester);
+    final start = tester.getCenter(button);
+    final gesture = await tester.startGesture(start);
+    await gesture.moveBy(const Offset(-80, -80));
+    await tester.pump(kLongPressTimeout);
+    expect(outline, findsNothing);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(button), start);
+    expect(AppConf().nextChapterButtonPosition, FractionalOffset.bottomRight);
+    expect(reader.chapterIndex, 0);
+  });
+
+  testWidgets('holding still gives feedback and releasing stays in chapter', (
+    tester,
+  ) async {
+    final reader = await openReader(tester);
+    final haptics = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'HapticFeedback.vibrate') {
+          haptics.add(call.arguments);
+        }
+        return null;
+      },
+    );
+    final start = tester.getCenter(button);
+    final gesture = await holdButton(tester);
+    expect(haptics, ['HapticFeedbackType.lightImpact']);
+    expect(tester.getCenter(outline), start);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(outline, findsNothing);
+    expect(tester.getCenter(button), start);
+    expect(reader.chapterIndex, 0);
+  });
+
   testWidgets(
     'dragging saves the relative position and tapping still advances',
     (tester) async {
@@ -68,7 +117,9 @@ void main() {
       final reader = await openReader(tester);
       expect(tester.getBottomRight(button), const Offset(384, 784));
 
-      await tester.drag(button, const Offset(-156, -356));
+      final drag = await holdButton(tester);
+      await drag.moveBy(const Offset(-156, -356));
+      await drag.up();
       await tester.pumpAndSettle();
       expect(tester.getCenter(button), const Offset(200, 400));
       expect(reader.chapterIndex, 0);
@@ -94,7 +145,9 @@ void main() {
     addTearDown(tester.view.reset);
     await openReader(tester);
 
-    await tester.drag(button, const Offset(-3000, -3000));
+    final drag = await holdButton(tester);
+    await drag.moveBy(const Offset(-3000, -3000));
+    await drag.up();
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(button), const Offset(28, 48));
   });
@@ -111,7 +164,7 @@ void main() {
 
     const home = Offset(348, 736);
     expect(outline, findsNothing);
-    final drag = await tester.startGesture(tester.getCenter(button));
+    final drag = await holdButton(tester);
     await drag.moveBy(const Offset(60, 60));
     await tester.pump();
     expect(tester.getRect(outline).center, home);
@@ -141,7 +194,7 @@ void main() {
     AppConf().nextChapterButtonPosition = FractionalOffset.center;
     await openReader(tester);
     final start = tester.getCenter(button);
-    final drag = await tester.startGesture(start);
+    final drag = await holdButton(tester);
     await drag.moveBy(const Offset(40, 40));
     await tester.pump();
     final home = tester.getCenter(outline);
@@ -151,7 +204,9 @@ void main() {
     await drag.cancel();
     await tester.pumpAndSettle();
     expect(outline, findsNothing);
-    final nextDrag = await tester.startGesture(tester.getCenter(button));
+    expect(tester.getCenter(button), start);
+    expect(AppConf().nextChapterButtonPosition, FractionalOffset.center);
+    final nextDrag = await holdButton(tester);
     await nextDrag.moveBy(const Offset(-60, -60));
     await tester.pump();
     expect(tester.getCenter(outline), home);

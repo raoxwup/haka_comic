@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:haka_comic/config/app_config.dart';
 import 'package:haka_comic/utils/extension.dart';
 import 'package:haka_comic/views/reader/providers/reader_provider.dart';
@@ -18,7 +18,7 @@ class _ReaderNextChapterState extends State<ReaderNextChapter> {
   static const _snapRadius = 24.0;
   static const _home = AppConf.defaultNextChapterButtonPosition;
   FractionalOffset _position = AppConf().nextChapterButtonPosition;
-  FractionalOffset? _dragPosition;
+  FractionalOffset? _dragStartPosition;
 
   static bool _shouldShow(ReaderProvider provider) {
     final state = provider.handler.state;
@@ -32,21 +32,19 @@ class _ReaderNextChapterState extends State<ReaderNextChapter> {
         pageNo >= total - 2;
   }
 
-  void _moveButton(Offset delta, Size area) {
+  void _moveButton(Offset offsetFromOrigin, Size area) {
     final width = math.max(0.0, area.width - _buttonSize);
     final height = math.max(0.0, area.height - _buttonSize);
-    final previous = _dragPosition!;
+    final start = _dragStartPosition!;
     setState(() {
-      // Track the unsnapped position so small moves can pull the button free.
       final next = FractionalOffset(
         width > 0
-            ? (previous.dx + delta.dx / width).clamp(0.0, 1.0)
-            : previous.dx,
+            ? (start.dx + offsetFromOrigin.dx / width).clamp(0.0, 1.0)
+            : start.dx,
         height > 0
-            ? (previous.dy + delta.dy / height).clamp(0.0, 1.0)
-            : previous.dy,
+            ? (start.dy + offsetFromOrigin.dy / height).clamp(0.0, 1.0)
+            : start.dy,
       );
-      _dragPosition = next;
       final distance = Offset(
         (_home.dx - next.dx) * width,
         (_home.dy - next.dy) * height,
@@ -83,14 +81,17 @@ class _ReaderNextChapterState extends State<ReaderNextChapter> {
             builder: (context, constraints) => Stack(
               fit: StackFit.expand,
               children: [
-                if (isShow && _dragPosition != null)
+                if (isShow && _dragStartPosition != null)
                   IgnorePointer(
                     child: Align(
                       alignment: _home,
-                      child: CustomPaint(
-                        size: const Size.square(_buttonSize),
-                        painter: _HomeOutline(
-                          Theme.of(context).colorScheme.primary,
+                      child: Transform.scale(
+                        scale: 1.12,
+                        child: CustomPaint(
+                          size: const Size.square(_buttonSize),
+                          painter: _HomeOutline(
+                            Theme.of(context).colorScheme.primary,
+                          ),
                         ),
                       ),
                     ),
@@ -98,20 +99,25 @@ class _ReaderNextChapterState extends State<ReaderNextChapter> {
                 Align(
                   alignment: _position,
                   child: GestureDetector(
-                    dragStartBehavior: DragStartBehavior.down,
-                    onPanStart: (_) =>
-                        setState(() => _dragPosition = _position),
-                    onPanUpdate: (details) =>
-                        _moveButton(details.delta, constraints.biggest),
-                    onPanEnd: (_) {
-                      AppConf().nextChapterButtonPosition = _position;
-                      setState(() => _dragPosition = null);
+                    onLongPressStart: (_) {
+                      HapticFeedback.lightImpact();
+                      setState(() => _dragStartPosition = _position);
                     },
-                    onPanCancel: () {
-                      if (_dragPosition == null) return;
+                    onLongPressMoveUpdate: (details) => _moveButton(
+                      details.offsetFromOrigin,
+                      constraints.biggest,
+                    ),
+                    onLongPressEnd: (_) {
+                      if (_position != _dragStartPosition) {
+                        AppConf().nextChapterButtonPosition = _position;
+                      }
+                      setState(() => _dragStartPosition = null);
+                    },
+                    onLongPressCancel: () {
+                      if (_dragStartPosition == null) return;
                       setState(() {
-                        _position = AppConf().nextChapterButtonPosition;
-                        _dragPosition = null;
+                        _position = _dragStartPosition!;
+                        _dragStartPosition = null;
                       });
                     },
                     child: button,
