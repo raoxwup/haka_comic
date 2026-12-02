@@ -39,6 +39,7 @@ dependencies:
   file_picker: ^13.1.0
   webdav_client: ^1.2.2
   window_manager: ^0.7.1
+  nativeapi: ^0.6.3
   vector_math: ^2.2.0
   volume_button_override: ^0.0.1
   go_transitions: ^0.8.3

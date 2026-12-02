@@ -15,11 +15,13 @@ import 'package:haka_comic/providers/theme_mode_provider.dart';
 import 'package:haka_comic/providers/user_provider.dart';
 import 'package:haka_comic/router/app_router.dart';
 import 'package:haka_comic/startup_prepare.dart';
+import 'package:haka_comic/utils/common.dart' show isDesktop, isMacOS;
 import 'package:haka_comic/utils/extension.dart';
 import 'package:haka_comic/utils/request/request.dart';
 import 'package:haka_comic/views/about/about.dart';
 import 'package:haka_comic/widgets/button.dart';
 import 'package:haka_comic/widgets/global_mouse_back_listener.dart';
+import 'package:nativeapi/nativeapi.dart' as native;
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:local_auth/local_auth.dart';
@@ -68,6 +70,7 @@ class App extends StatefulWidget {
 class _AppState extends State<App> with RequestMixin {
   late final _desktopWindow = widget.desktopWindow;
   ListenerId? _windowListenerId;
+  native.Brightness? _titleBarBrightness;
 
   late final _handler = checkIsUpdated.useRequest(
     manual: !AppConf().checkUpdate,
@@ -129,6 +132,28 @@ class _AppState extends State<App> with RequestMixin {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         auth();
       });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!isDesktop) return;
+
+    final mode = context.watch<ThemeModeProvider>().themeMode;
+    final brightness = switch (mode) {
+      ThemeModeOption.light => native.Brightness.light,
+      ThemeModeOption.dark => native.Brightness.dark,
+      // Clear AppKit's appearance override so it follows macOS changes.
+      ThemeModeOption.system when isMacOS => native.Brightness.system,
+      ThemeModeOption.system =>
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark
+            ? native.Brightness.dark
+            : native.Brightness.light,
+    };
+    if (_titleBarBrightness != brightness) {
+      _titleBarBrightness = brightness;
+      native.Application.instance.setBrightness(brightness);
     }
   }
 
