@@ -54,4 +54,10 @@ class ListStateProvider extends ChangeNotifier {
     AppConf().showPageNumbers = _showPageNumbers;
     notifyListeners();
   }
+
+  bool get dimPagesInDarkMode => AppConf().dimPagesInDarkMode;
+  set dimPagesInDarkMode(bool value) {
+    AppConf().dimPagesInDarkMode = value;
+    notifyListeners();
+  }
 }

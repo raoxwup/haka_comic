@@ -38,6 +38,9 @@ class _ReaderSettingsState extends State<ReaderSettings> {
   @override
   Widget build(BuildContext context) {
     final showPageNumbers = context.stateSelector((p) => p.showPageNumbers);
+    final dimPagesInDarkMode = context.stateSelector(
+      (p) => p.dimPagesInDarkMode,
+    );
 
     final widthRatio = context.stateSelector((p) => p.verticalListWidthRatio);
 
@@ -56,6 +59,12 @@ class _ReaderSettingsState extends State<ReaderSettings> {
                 context.stateReader.toggleShowPageNumbers();
               },
               title: const Text('显示页码'),
+            ),
+            SwitchListTile(
+              title: const Text('深色模式下调暗漫画'),
+              value: dimPagesInDarkMode,
+              onChanged: (value) =>
+                  context.stateReader.dimPagesInDarkMode = value,
             ),
             ValueListenableBuilder(
               valueListenable: slipFactor,

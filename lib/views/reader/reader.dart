@@ -60,6 +60,9 @@ class _ReaderState extends State<Reader> {
     final state = context.selector((state) => state.handler.state);
 
     final showPageNumbers = context.stateSelector((p) => p.showPageNumbers);
+    final dimPagesInDarkMode = context.stateSelector(
+      (p) => p.dimPagesInDarkMode,
+    );
 
     final prev = context.reader.prev;
     final next = context.reader.next;
@@ -123,6 +126,13 @@ class _ReaderState extends State<Reader> {
           ),
 
           if (showPageNumbers) const ReaderPageNoTag(),
+
+          if (state is Success &&
+              dimPagesInDarkMode &&
+              Theme.brightnessOf(context) == Brightness.dark)
+            const Positioned.fill(
+              child: IgnorePointer(child: ColoredBox(color: Color(0x66000000))),
+            ),
 
           const ReaderNextChapter(),
 

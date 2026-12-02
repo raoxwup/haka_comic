@@ -107,6 +107,9 @@ class AppConf {
   /// 是否显示阅读器页码
   bool _showPageNumbers = true;
 
+  /// 深色模式下调暗漫画
+  bool _dimPagesInDarkMode = true;
+
   /// 是否启用手势翻页
   bool _enableGesture = true;
 
@@ -192,6 +195,8 @@ class AppConf {
         prefsWithCache.getDouble('verticalListWidthRatio') ?? 1.0;
     instance._showPageNumbers =
         prefsWithCache.getBool('showPageNumbers') ?? true;
+    instance._dimPagesInDarkMode =
+        prefsWithCache.getBool('dimPagesInDarkMode') ?? true;
     instance._enableGesture = prefsWithCache.getBool('enableGesture') ?? true;
     instance._enablePageAnimation =
         prefsWithCache.getBool('enablePageAnimation') ?? true;
@@ -419,6 +424,11 @@ class AppConf {
     SharedPreferencesUtil.prefsWithCache.setBool('showPageNumbers', value);
   }
 
+  set dimPagesInDarkMode(bool value) {
+    _dimPagesInDarkMode = value;
+    SharedPreferencesUtil.prefsWithCache.setBool('dimPagesInDarkMode', value);
+  }
+
   set enableGesture(bool value) {
     _enableGesture = value;
     SharedPreferencesUtil.prefsWithCache.setBool('enableGesture', value);
@@ -551,6 +561,7 @@ class AppConf {
   bool get needAuth => _needAuth;
   double get verticalListWidthRatio => _verticalListWidthRatio;
   bool get showPageNumbers => _showPageNumbers;
+  bool get dimPagesInDarkMode => _dimPagesInDarkMode;
   bool get enableGesture => _enableGesture;
   bool get enablePageAnimation => _enablePageAnimation;
   int get preloadImageCount => _preloadImageCount;
