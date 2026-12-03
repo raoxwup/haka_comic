@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/painting.dart' show FractionalOffset;
 import 'package:haka_comic/network/utils.dart';
 import 'package:haka_comic/network/proxy_config.dart';
 import 'package:haka_comic/utils/shared_preferences_util.dart';
@@ -8,6 +9,7 @@ import 'package:haka_comic/views/reader/state/read_mode.dart';
 import 'package:haka_comic/views/settings/browse_mode.dart';
 
 class AppConf {
+  static const defaultNextChapterButtonPosition = FractionalOffset.bottomRight;
   static final AppConf instance = AppConf._internal();
 
   AppConf._internal();
@@ -105,6 +107,9 @@ class AppConf {
   /// 是否显示阅读器页码
   bool _showPageNumbers = true;
 
+  /// 深色模式下调暗漫画
+  bool _dimPagesInDarkMode = true;
+
   /// 是否启用手势翻页
   bool _enableGesture = true;
 
@@ -116,6 +121,10 @@ class AppConf {
 
   /// 菜单是否已锁定
   bool _menuLocked = false;
+
+  /// 下一章按钮在阅读器可拖动范围内的相对位置。
+  FractionalOffset _nextChapterButtonPosition =
+      defaultNextChapterButtonPosition;
 
   /// 下载页面排序规则
   DownloadTaskSortOrder _downloadTaskSortOrder =
@@ -186,12 +195,17 @@ class AppConf {
         prefsWithCache.getDouble('verticalListWidthRatio') ?? 1.0;
     instance._showPageNumbers =
         prefsWithCache.getBool('showPageNumbers') ?? true;
+    instance._dimPagesInDarkMode =
+        prefsWithCache.getBool('dimPagesInDarkMode') ?? true;
     instance._enableGesture = prefsWithCache.getBool('enableGesture') ?? true;
     instance._enablePageAnimation =
         prefsWithCache.getBool('enablePageAnimation') ?? true;
     instance._preloadImageCount =
         prefsWithCache.getInt('preloadImageCount') ?? 4;
     instance._menuLocked = prefsWithCache.getBool('menuLocked') ?? false;
+    instance._nextChapterButtonPosition = _decodeNextChapterButtonPosition(
+      prefsWithCache.getStringList('nextChapterButtonPosition'),
+    );
     instance._downloadTaskSortOrder = DownloadTaskSortOrder.fromName(
       prefsWithCache.getString('downloadTaskSortOrder'),
     );
@@ -410,6 +424,11 @@ class AppConf {
     SharedPreferencesUtil.prefsWithCache.setBool('showPageNumbers', value);
   }
 
+  set dimPagesInDarkMode(bool value) {
+    _dimPagesInDarkMode = value;
+    SharedPreferencesUtil.prefsWithCache.setBool('dimPagesInDarkMode', value);
+  }
+
   set enableGesture(bool value) {
     _enableGesture = value;
     SharedPreferencesUtil.prefsWithCache.setBool('enableGesture', value);
@@ -428,6 +447,14 @@ class AppConf {
   set menuLocked(bool value) {
     _menuLocked = value;
     SharedPreferencesUtil.prefsWithCache.setBool('menuLocked', value);
+  }
+
+  set nextChapterButtonPosition(FractionalOffset value) {
+    _nextChapterButtonPosition = value;
+    SharedPreferencesUtil.prefsWithCache.setStringList(
+      'nextChapterButtonPosition',
+      [value.dx.toString(), value.dy.toString()],
+    );
   }
 
   set downloadTaskSortOrder(DownloadTaskSortOrder value) {
@@ -534,10 +561,12 @@ class AppConf {
   bool get needAuth => _needAuth;
   double get verticalListWidthRatio => _verticalListWidthRatio;
   bool get showPageNumbers => _showPageNumbers;
+  bool get dimPagesInDarkMode => _dimPagesInDarkMode;
   bool get enableGesture => _enableGesture;
   bool get enablePageAnimation => _enablePageAnimation;
   int get preloadImageCount => _preloadImageCount;
   bool get menuLocked => _menuLocked;
+  FractionalOffset get nextChapterButtonPosition => _nextChapterButtonPosition;
   DownloadTaskSortOrder get downloadTaskSortOrder => _downloadTaskSortOrder;
   String? get desktopDownloadDirectory => _desktopDownloadDirectory;
   String? get desktopDownloadBookmark => _desktopDownloadBookmark;
@@ -549,6 +578,17 @@ class AppConf {
     _token = '';
     SharedPreferencesUtil.prefsWithCache.remove('token');
   }
+}
+
+FractionalOffset _decodeNextChapterButtonPosition(List<String>? value) {
+  if (value case [final x, final y]) {
+    final dx = double.tryParse(x);
+    final dy = double.tryParse(y);
+    if (dx != null && dx >= 0 && dx <= 1 && dy != null && dy >= 0 && dy <= 1) {
+      return FractionalOffset(dx, dy);
+    }
+  }
+  return AppConf.defaultNextChapterButtonPosition;
 }
 
 ({String path, String? bookmark})? _decodeDesktopDownloadLocation(

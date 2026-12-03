@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:haka_comic/config/app_config.dart';
 import 'package:haka_comic/widgets/toast.dart';
 import 'package:provider/provider.dart';
@@ -52,6 +52,12 @@ class ListStateProvider extends ChangeNotifier {
   void toggleShowPageNumbers() {
     _showPageNumbers = !_showPageNumbers;
     AppConf().showPageNumbers = _showPageNumbers;
+    notifyListeners();
+  }
+
+  bool get dimPagesInDarkMode => AppConf().dimPagesInDarkMode;
+  set dimPagesInDarkMode(bool value) {
+    AppConf().dimPagesInDarkMode = value;
     notifyListeners();
   }
 }

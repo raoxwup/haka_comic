@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:haka_comic/config/app_config.dart';
 import 'package:haka_comic/config/setup_config.dart';
 import 'package:haka_comic/database/download_task_helper.dart';
@@ -44,7 +44,6 @@ class StartupPrepare {
       DownloadTaskHelper().initialize(),
       LocalFavoritesHelper().initialize(),
       if (isAndroid) FlutterDisplayMode.setHighRefreshRate(),
-      startDesktop(),
       Log.initialize(),
     ]);
   }
@@ -83,44 +82,40 @@ Future<void> _initializeBackgroundDownloader() async {
   }
 }
 
-/// 启动窗口 如果有上一次的窗口状态,则恢复
-Future<void> startDesktop() async {
-  if (isDesktop) {
-    await windowManager.ensureInitialized();
+/// 在显示桌面窗口之前恢复上次保存的窗口状态。
+Window? prepareDesktopWindow() {
+  if (!isDesktop) return null;
 
-    final conf = AppConf();
-    final x = conf.windowX;
-    final y = conf.windowY;
-    final h = conf.windowHeight;
-    final w = conf.windowWidth;
-    final isFullscreen = conf.windowFullscreen;
-    final shouldRestoreFullscreen = isFullscreen == true;
-
-    // 默认窗口大小
-    final defaultSize = const Size(900.0, 620.0);
-
-    WindowOptions windowOptions = WindowOptions(
-      size: (w != null && h != null) ? Size(w, h) : defaultSize,
-      center: (x == null || y == null),
-      backgroundColor: Colors.transparent,
-      skipTaskbar: false,
-      titleBarStyle: TitleBarStyle.normal,
-    );
-
-    windowManager.waitUntilReadyToShow(windowOptions, () async {
-      if (x != null && y != null) {
-        await windowManager.setPosition(Offset(x, y));
-      }
-
-      await windowManager.setMinimumSize(const Size(780, 550));
-      await windowManager.setResizable(true);
-
-      if (shouldRestoreFullscreen) {
-        await windowManager.setFullScreen(true);
-      }
-
-      await windowManager.show();
-      await windowManager.focus();
-    });
+  final window = WindowManager.instance.getCurrent();
+  if (window == null) {
+    Log.w('Could not resolve the desktop window during startup');
+    return null;
   }
+
+  final conf = AppConf();
+  final x = conf.windowX;
+  final y = conf.windowY;
+  final width = conf.windowWidth;
+  final height = conf.windowHeight;
+  final size = width != null && height != null
+      ? Size(width, height)
+      : const Size(900, 620);
+
+  window.titleBarStyle = TitleBarStyle.normal;
+  window.backgroundColor = Colors.transparent.toNative();
+  window.isVisibleInTaskbar = true;
+  window.isResizable = true;
+  window.minimumSize = const Size(780, 550).toNative();
+
+  if (x != null && y != null) {
+    window.bounds = (Offset(x, y) & size).toNative();
+  } else {
+    window.setSize(size.toNative(), false);
+    window.center();
+  }
+
+  if (conf.windowFullscreen == true) {
+    window.isFullScreen = true;
+  }
+  return window;
 }

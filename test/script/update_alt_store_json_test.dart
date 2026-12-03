@@ -47,7 +47,6 @@ void main() {
       );
 
       final result = await Process.run(_dartExecutable(), <String>[
-        'run',
         'script/update_alt_store_json.dart',
         '--json',
         sourcePath,
@@ -63,9 +62,9 @@ void main() {
 
       expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
 
-      final source =
-          jsonDecode(File(sourcePath).readAsStringSync())
-              as Map<String, dynamic>;
+      final source = jsonDecode(
+        File(sourcePath).readAsStringSync(),
+      ) as Map<String, dynamic>;
       expect(source['name'], 'Existing Source');
       expect(source['featuredApps'], contains('com.github.raoxwup.hakacomic'));
 
@@ -112,7 +111,6 @@ void main() {
       );
 
       final result = await Process.run(_dartExecutable(), <String>[
-        'run',
         'script/update_alt_store_json.dart',
         '--json',
         sourcePath,
@@ -130,9 +128,9 @@ void main() {
 
       expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
 
-      final source =
-          jsonDecode(File(sourcePath).readAsStringSync())
-              as Map<String, dynamic>;
+      final source = jsonDecode(
+        File(sourcePath).readAsStringSync(),
+      ) as Map<String, dynamic>;
       final app = (source['apps'] as List).single as Map<String, dynamic>;
       final versions = app['versions'] as List;
 

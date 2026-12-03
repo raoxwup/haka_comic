@@ -186,6 +186,21 @@ class DownloadStorage {
     );
   }
 
+  Future<bool> entryExists(String relativePath) async {
+    final root = localRootPath;
+    if (root != null) {
+      final type = await FileSystemEntity.type(
+        _localPath(root, relativePath),
+        followLinks: false,
+      );
+      return type != FileSystemEntityType.notFound;
+    }
+    return NativeFolderPicker.entryExists(
+      treeUri: androidTreeUri!,
+      relativePath: _safPath(relativePath),
+    );
+  }
+
   Future<void> writeFile({
     required String relativePath,
     required String sourcePath,
@@ -283,20 +298,39 @@ class DownloadStorage {
       return;
     }
 
+    final root = localRootPath!;
+    final destination = _safPath(destinationRelativePath);
+    final parents = <String, Future<Directory>>{};
+    final batch = <File>[];
+    Future<void> copyFile(File file) async {
+      final childPath = p.relative(file.path, from: source.path);
+      final target = File(
+        _localPath(root, p.posix.join(destination, childPath)),
+      );
+      final parent = target.parent;
+      await parents.putIfAbsent(
+        parent.path,
+        () => parent.create(recursive: true),
+      );
+      await file.copy(target.path);
+      if (onProgress != null) onProgress(await file.length());
+    }
+
+    // Wait for every write in a batch before propagating a failure to rollback.
+    const maxConcurrentCopies = 4;
     await for (final entity in source.list(
       recursive: true,
       followLinks: false,
     )) {
       if (entity is! File) continue;
       if (entity.path.endsWith('.part')) continue;
-      final childPath = p.relative(entity.path, from: source.path);
-      final relativePath = p.posix.join(
-        _safPath(destinationRelativePath),
-        childPath.replaceAll('\\', '/'),
-      );
-      await writeFile(relativePath: relativePath, sourcePath: entity.path);
-      onProgress?.call(await entity.length());
+      batch.add(entity);
+      if (batch.length == maxConcurrentCopies) {
+        await Future.wait(batch.map(copyFile));
+        batch.clear();
+      }
     }
+    await Future.wait(batch.map(copyFile));
   }
 
   String? absoluteFilePath(String relativePath) {
@@ -305,9 +339,9 @@ class DownloadStorage {
   }
 
   static String _localPath(String root, String relativePath) {
-    final parts = _safPath(
-      relativePath,
-    ).split('/').where((part) => part.isNotEmpty);
+    final parts = _safPath(relativePath)
+        .split('/')
+        .where((part) => part.isNotEmpty);
     return p.joinAll([root, ...parts]);
   }
 

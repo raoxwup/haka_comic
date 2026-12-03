@@ -12,10 +12,9 @@ jobs:
     name: Update alt_store.json
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: main
-          fetch-depth: 0
 
       - name: Setup Dart
         uses: dart-lang/setup-dart@v1
@@ -94,27 +93,56 @@ jobs:
           print(f"date={date}")
           print(f"version={version}")
           print(f"build_version={build_version}")
-          print(f"asset_name={ipa_name}")
+          print(f"asset_id={ipa['id']}")
           print(f"download_url={download_url}")
           print(f"size={size}")
           PY
 
+      - name: Read minimum iOS version from the released IPA
+        if: ${{ steps.meta.outputs.has_ipa == 'true' }}
+        id: ipa
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_ID: ${{ steps.meta.outputs.asset_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/release.ipa"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, plistlib, re, zipfile
+
+          with zipfile.ZipFile(os.path.join(os.environ["RUNNER_TEMP"], "release.ipa")) as ipa:
+            plist, = (p for p in ipa.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", p))
+            version = plistlib.loads(ipa.read(plist))["MinimumOSVersion"]
+          if not re.fullmatch(r"\d+(\.\d+)*", version):
+            raise ValueError(f"Invalid MinimumOSVersion: {version!r}")
+          print(f"min_os_version={version}")
+          PY
+
       - name: Update alt_store.json
         if: ${{ steps.meta.outputs.has_ipa == 'true' }}
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_VERSION: ${{ steps.meta.outputs.build_version }}
+          PUBLISHED_AT: ${{ steps.meta.outputs.date }}
+          DOWNLOAD_URL: ${{ steps.meta.outputs.download_url }}
+          IPA_SIZE: ${{ steps.meta.outputs.size }}
+          MIN_OS_VERSION: ${{ steps.ipa.outputs.min_os_version }}
         shell: bash
         run: |
           set -euo pipefail
 
           dart script/update_alt_store_json.dart \
             --json alt_store.json \
-            --version "${{ steps.meta.outputs.version }}" \
-            --buildVersion "${{ steps.meta.outputs.build_version }}" \
-            --date "${{ steps.meta.outputs.date }}" \
-            --downloadURL "${{ steps.meta.outputs.download_url }}" \
-            --size "${{ steps.meta.outputs.size }}"
+            --version "$VERSION" \
+            --buildVersion "$BUILD_VERSION" \
+            --date "$PUBLISHED_AT" \
+            --downloadURL "$DOWNLOAD_URL" \
+            --size "$IPA_SIZE" \
+            --minOSVersion "$MIN_OS_VERSION"
 
       - name: Commit & push
         if: ${{ steps.meta.outputs.has_ipa == 'true' }}
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -128,5 +156,5 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore: update AltStore source (${{ steps.meta.outputs.version }})"
+          git commit -m "chore: update AltStore source ($VERSION)"
           git push

@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show SemanticsAction;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:haka_comic/database/read_record_helper.dart';
@@ -9,6 +10,7 @@ import 'package:haka_comic/network/models.dart';
 import 'package:haka_comic/views/reader/providers/list_state_provider.dart';
 import 'package:haka_comic/views/reader/providers/reader_provider.dart';
 import 'package:haka_comic/views/reader/state/comic_state.dart';
+import 'package:haka_comic/views/reader/widgets/app_bar.dart';
 import 'package:haka_comic/views/reader/widgets/bottom.dart';
 import 'package:haka_comic/views/reader/widgets/next_chapter.dart';
 import 'package:haka_comic/views/reader/widgets/reader_keyboard_listener.dart';
@@ -81,6 +83,58 @@ void main() {
 
     expect(find.byType(PageSlider), findsNothing);
   });
+
+  for (final width in [400.0, 800.0]) {
+    testWidgets(
+      'toolbar sliders are accessible after the slide at width $width',
+      (tester) async {
+        await tester.binding.setSurfaceSize(Size(width, 600));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final reader = createReaderProvider();
+        await tester.pumpWidget(
+          withReaderProviders(
+            reader: reader,
+            child: const Positioned.fill(
+              child: Stack(children: [ReaderAppBar(), ReaderBottom()]),
+            ),
+          ),
+        );
+
+        Future<void> toggle() async {
+          reader.openOrCloseToolbar();
+          await tester.pump();
+          await tester.pump();
+        }
+
+        for (final start in [
+          () {},
+          reader.startPageTurn,
+          () => reader.startSmoothScroll(tester),
+        ]) {
+          start();
+          await toggle();
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(find.byType(Slider), findsNothing);
+
+          await toggle();
+          await tester.pump(const Duration(milliseconds: 50));
+          await toggle();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.byType(Slider), findsOneWidget);
+          expect(find.semantics.byAction(SemanticsAction.increase), findsOne);
+
+          await toggle();
+          expect(find.byType(Slider), findsNothing);
+          expect(
+            find.semantics.byAction(SemanticsAction.increase),
+            findsNothing,
+          );
+          reader.stopPageTurn();
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+  }
 
   testWidgets(
     'does not rebuild ReaderNextChapter when page changes without changing visibility',

@@ -179,6 +179,17 @@ class NativeFolderPicker {
         false;
   }
 
+  static Future<bool> entryExists({
+    required String treeUri,
+    required String relativePath,
+  }) async {
+    return await _channel.invokeMethod<bool>('entryExists', {
+          'treeUri': treeUri,
+          'relativePath': relativePath,
+        }) ??
+        (throw StateError('无法检查目标位置'));
+  }
+
   static Future<void> writeFile({
     required String treeUri,
     required String relativePath,
@@ -197,6 +208,35 @@ class NativeFolderPicker {
     required String sourcePath,
     void Function(int bytes)? onProgress,
   }) async {
+    await _copyDirectory('copyLocalDirectoryInto', {
+      'treeUri': treeUri,
+      'relativePath': relativePath,
+      'sourcePath': sourcePath,
+    }, onProgress);
+  }
+
+  static Future<NativeDirectoryStats> copyMigrationDirectory({
+    required String folderName,
+    required String? sourceTreeUri,
+    required String? sourceRootPath,
+    required String? destinationTreeUri,
+    required String? destinationRootPath,
+    required void Function(int bytes) onProgress,
+  }) {
+    return _copyDirectory('copyMigrationDirectory', {
+      'folderName': folderName,
+      'sourceTreeUri': sourceTreeUri,
+      'sourceRootPath': sourceRootPath,
+      'destinationTreeUri': destinationTreeUri,
+      'destinationRootPath': destinationRootPath,
+    }, onProgress);
+  }
+
+  static Future<NativeDirectoryStats> _copyDirectory(
+    String method,
+    Map<String, Object?> arguments,
+    void Function(int bytes)? onProgress,
+  ) async {
     _ensureMethodCallHandler();
     final operationId =
         '${DateTime.now().microsecondsSinceEpoch}_${_copyOperationCounter++}';
@@ -212,22 +252,23 @@ class NativeFolderPicker {
     }
 
     try {
-      final result = await _channel
-          .invokeMethod<Object?>('copyLocalDirectoryInto', {
-            'treeUri': treeUri,
-            'relativePath': relativePath,
-            'sourcePath': sourcePath,
-            'operationId': operationId,
-          });
+      final result = await _channel.invokeMethod<Object?>(method, {
+        ...arguments,
+        'operationId': operationId,
+      });
       if (result is! Map<Object?, Object?>) {
         throw const FormatException('Invalid directory copy result');
       }
 
-      final copiedBytes = (result['copiedBytes'] as num?)?.toInt() ?? 0;
+      final copiedBytes = (result['copiedBytes'] as num).toInt();
       final remainingBytes = copiedBytes - reportedBytes;
       if (remainingBytes > 0) {
         onProgress?.call(remainingBytes);
       }
+      return NativeDirectoryStats(
+        fileCount: (result['copiedFiles'] as num).toInt(),
+        totalBytes: copiedBytes,
+      );
     } finally {
       _copyProgressCallbacks.remove(operationId);
     }

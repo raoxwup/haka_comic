@@ -28,8 +28,10 @@ on:
           - windows
           - linux
 
+permissions:
+  contents: read
+
 env:
-  BUILD_BRANCH: ${{ github.event.inputs.branch || github.ref_name }}
   FLUTTER_CHANNEL: stable
   FLUTTER_VERSION_FILE: pubspec.yaml
 
@@ -39,14 +41,16 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       app-version: ${{ steps.get_version.outputs.app-version }}
+      commit: ${{ steps.get_version.outputs.commit }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ env.BUILD_BRANCH }}
+          ref: ${{ inputs.branch || github.sha }}
       - id: get_version
         run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           version=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
-          echo "app-version=$version" >> $GITHUB_OUTPUT
+          echo "app-version=$version" >> "$GITHUB_OUTPUT"
 
   android-build:
     if: ${{ github.event_name == 'push' || github.event.inputs.target == 'android' || github.event.inputs.target == 'all' }}
@@ -57,15 +61,22 @@ jobs:
       GRADLE_OPTS: -Dorg.gradle.caching=true
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ env.BUILD_BRANCH }}
+          ref: ${{ needs.setup.outputs.commit }}
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
         with:
-          java-version: "17"
+          java-version: "21"
           distribution: "temurin"
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle.kts
+            android/gradle.properties
+            android/gradle/wrapper/gradle-wrapper.properties
+            rust_builder/**/*.gradle
+            pubspec.lock
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -75,21 +86,8 @@ jobs:
           cache: true
           pub-cache: true
 
-      - name: Cache Gradle
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            !~/.gradle/caches/modules-2/modules-2.lock
-            !~/.gradle/caches/modules-2/gc.properties
-          key: ${{ runner.os }}-gradle-jdk17-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'rust_builder/android/settings.gradle', 'rust_builder/android/build.gradle', 'rust_builder/cargokit/gradle/plugin.gradle') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-jdk17-
-            ${{ runner.os }}-gradle-
-
       - name: Cache Android Rust build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -101,38 +99,79 @@ jobs:
             ${{ runner.os }}-cargo-android-
 
       - name: Prepare signing files
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
         run: |
-          echo "storePassword=${{ secrets.STORE_PASSWORD }}" > android/key.properties
-          echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> android/key.properties
-          echo "keyAlias=${{ secrets.KEY_ALIAS }}" >> android/key.properties
-          echo "storeFile=upload-keystore.jks" >> android/key.properties
-          echo "${{ secrets.ANDROID_KEYSTORE }}" | base64 -d > android/app/upload-keystore.jks
+          umask 077
+          {
+            printf 'storePassword=%s\n' "$STORE_PASSWORD"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            echo 'storeFile=upload-keystore.jks'
+          } > android/key.properties
+          printf '%s' "$ANDROID_KEYSTORE" | base64 -d > android/app/upload-keystore.jks
+
+      # The Dart prebuild script runs cnativeapi's build hook on the Ubuntu host.
+      - name: Install Linux host dependencies for cnativeapi
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-3-dev libx11-dev libxi-dev
+
+      - name: Prepare SQLite native libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SQLITE_TARGETS: x64.linux arm.android arm64.android x64.android
+        run: &prepare_sqlite |
+          set -euo pipefail
+
+          # Download the upstream release assets before Flutter's sqlite3 build hook runs.
+          version=$(yq -er '.packages.sqlite3.version' pubspec.lock)
+          release="https://api.github.com/repos/simolus3/sqlite3.dart/releases/tags/sqlite3-$version"
+          fetch=(curl --fail --silent --show-error --location --retry 4 --retry-all-errors)
+          fetch+=(-H "Authorization: Bearer $GH_TOKEN")
+          metadata=$("${fetch[@]}" -H 'Accept: application/vnd.github+json' "$release")
+
+          for target in $SQLITE_TARGETS; do
+            name="libsqlite3.$target.so"
+            url=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .url' <<<"$metadata")
+            digest=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .digest | capture("^sha256:(?<hash>[0-9a-f]{64})$").hash' <<<"$metadata")
+            file="$RUNNER_TEMP/$name"
+            "${fetch[@]}" -H 'Accept: application/octet-stream' --output "$file" "$url"
+            printf '%s  %s\n' "$digest" "$file" | sha256sum -c -
+
+            # The hook independently checks the full hash embedded in the locked Dart package.
+            cache_dir=".dart_tool/hooks_runner/shared/sqlite3/build/download-${digest:0:8}"
+            mkdir -p "$cache_dir"
+            mv "$file" "$cache_dir/libsqlite3.so"
+          done
 
       - name: Prepare Flutter project
         run: |
-          flutter pub get
-          dart run script/prebuild_inject_version.dart
+          flutter pub get --enforce-lockfile
+          dart script/prebuild_inject_version.dart
 
       - name: Build APKs
+        env:
+          APP_VERSION: ${{ needs.setup.outputs.app-version }}
         run: |
-          flutter build apk --release
-          flutter build apk --release --split-per-abi
-
-      - name: Move And Rename APKs
-        run: |
-          version=${{ needs.setup.outputs.app-version }}
+          apk_dir=build/app/outputs/flutter-apk
           mkdir -p artifacts
-          for file in build/app/outputs/flutter-apk/*.apk; do
-            filename=$(basename "$file")
-            if [ "$filename" = "app-release.apk" ]; then
-              filename="app-universal-release.apk"
-            fi
-            mv "$file" "artifacts/${filename%.apk}-v$version.apk"
+          # Let Flutter regenerate the plugin registrant in release mode.
+          flutter build apk --release
+          mv "$apk_dir/app-release.apk" "artifacts/app-universal-release-v$APP_VERSION.apk"
+          flutter build apk --release --split-per-abi
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            mv "$apk_dir/app-$abi-release.apk" "artifacts/app-$abi-release-v$APP_VERSION.apk"
           done
 
       - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
+          compression-level: 0
           name: android-apks
           path: artifacts/
 
@@ -140,53 +179,52 @@ jobs:
     if: ${{ github.event_name == 'push' || github.event.inputs.target == 'ios' || github.event.inputs.target == 'all' }}
     name: iOS Build
     needs: setup
-    runs-on: macos-26
+    runs-on: xcode-27
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ env.BUILD_BRANCH }}
+          ref: ${{ needs.setup.outputs.commit }}
 
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
           flutter-version-file: ${{ env.FLUTTER_VERSION_FILE }}
-          architecture: x64
           cache: true
           pub-cache: true
 
-      - run: sudo xcode-select --switch /Applications/Xcode_26.2.app
+      - run: xcodebuild -version
 
       - name: Prepare Flutter project
         run: |
-          flutter pub get
-          dart run script/prebuild_inject_version.dart
+          flutter pub get --enforce-lockfile
+          dart script/prebuild_inject_version.dart
 
       - name: Cache CocoaPods
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/Library/Caches/CocoaPods
             ios/Pods
-          key: ${{ runner.os }}-${{ runner.arch }}-ios-pods-${{ hashFiles('ios/Podfile.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-xcode27-ios-pods-${{ hashFiles('ios/Podfile.lock') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-ios-pods-
+            ${{ runner.os }}-${{ runner.arch }}-xcode27-ios-pods-
 
       - name: Cache iOS Rust build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             build/ios/**/rust_lib_haka_comic.build
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-ios-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/Cargo.toml', 'rust/build.rs', 'rust/src/**/*.rs', 'rust_builder/ios/**', 'rust_builder/cargokit/**') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-xcode27-cargo-ios-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/Cargo.toml', 'rust/build.rs', 'rust/src/**/*.rs', 'rust_builder/ios/**', 'rust_builder/cargokit/**') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-cargo-ios-${{ hashFiles('rust/Cargo.lock') }}-
-            ${{ runner.os }}-${{ runner.arch }}-cargo-ios-
+            ${{ runner.os }}-${{ runner.arch }}-xcode27-cargo-ios-${{ hashFiles('rust/Cargo.lock') }}-
+            ${{ runner.os }}-${{ runner.arch }}-xcode27-cargo-ios-
 
       - name: Build unsigned IPA
         run: |
-          flutter build ios --release --no-codesign
+          flutter build ios --release --no-pub --no-codesign
           mkdir -p build/ios/iphoneos/Payload
           mv build/ios/iphoneos/Runner.app build/ios/iphoneos/Payload/
           cd build/ios/iphoneos/
@@ -195,6 +233,8 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
+          compression-level: 0
           name: ios-ipa
           path: build/ios/iphoneos/*.ipa
 
@@ -202,11 +242,11 @@ jobs:
     if: ${{ github.event_name == 'push' || github.event.inputs.target == 'windows' || github.event.inputs.target == 'all' }}
     name: Windows Build
     needs: setup
-    runs-on: windows-2022
+    runs-on: windows-2025-vs2026
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ env.BUILD_BRANCH }}
+          ref: ${{ needs.setup.outputs.commit }}
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -219,27 +259,24 @@ jobs:
       - name: Prepare Flutter project
         shell: pwsh
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dart run script/prebuild_inject_version.dart
+          dart script/prebuild_inject_version.dart
 
       - name: Cache Windows Rust build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             build/windows/x64/plugins/rust_lib_haka_comic/cargokit_build
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-windows-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/Cargo.toml', 'rust/build.rs', 'rust/src/**/*.rs', 'rust_builder/windows/**', 'rust_builder/cargokit/**') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-vs2026-cargo-windows-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/Cargo.toml', 'rust/build.rs', 'rust/src/**/*.rs', 'rust_builder/windows/**', 'rust_builder/cargokit/**') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-cargo-windows-${{ hashFiles('rust/Cargo.lock') }}-
-            ${{ runner.os }}-${{ runner.arch }}-cargo-windows-
+            ${{ runner.os }}-${{ runner.arch }}-vs2026-cargo-windows-${{ hashFiles('rust/Cargo.lock') }}-
+            ${{ runner.os }}-${{ runner.arch }}-vs2026-cargo-windows-
 
       - name: Build Windows Release
-        run: flutter build windows --release
-
-      - name: Install Inno Setup
-        run: choco install innosetup --no-progress -y
+        run: flutter build windows --release --no-pub
 
       - name: Create Inno Setup Script
         shell: pwsh
@@ -323,6 +360,8 @@ jobs:
       - name: Upload Windows Installer
         uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
+          compression-level: 0
           name: windows-installer
           path: Output/*.exe
 
@@ -330,12 +369,12 @@ jobs:
     if: ${{ github.event_name == 'push' || github.event.inputs.target == 'macos' || github.event.inputs.target == 'all' }}
     name: MacOS Build
     needs: setup
-    runs-on: macos-15
+    runs-on: xcode-27
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ env.BUILD_BRANCH }}
+          ref: ${{ needs.setup.outputs.commit }}
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -347,51 +386,52 @@ jobs:
 
       - name: Prepare Flutter project
         run: |
-          flutter pub get
-          dart run script/prebuild_inject_version.dart
+          flutter pub get --enforce-lockfile
+          dart script/prebuild_inject_version.dart
 
       - name: Cache CocoaPods
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/Library/Caches/CocoaPods
             macos/Pods
-          key: ${{ runner.os }}-${{ runner.arch }}-macos-pods-${{ hashFiles('macos/Podfile.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-xcode27-macos-pods-${{ hashFiles('macos/Podfile.lock') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-macos-pods-
+            ${{ runner.os }}-${{ runner.arch }}-xcode27-macos-pods-
 
       - name: Cache macOS Rust build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             build/macos/**/rust_lib_haka_comic.build
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-macos-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/Cargo.toml', 'rust/build.rs', 'rust/src/**/*.rs', 'rust_builder/macos/**', 'rust_builder/cargokit/**') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-xcode27-cargo-macos-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/Cargo.toml', 'rust/build.rs', 'rust/src/**/*.rs', 'rust_builder/macos/**', 'rust_builder/cargokit/**') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-cargo-macos-${{ hashFiles('rust/Cargo.lock') }}-
-            ${{ runner.os }}-${{ runner.arch }}-cargo-macos-
+            ${{ runner.os }}-${{ runner.arch }}-xcode27-cargo-macos-${{ hashFiles('rust/Cargo.lock') }}-
+            ${{ runner.os }}-${{ runner.arch }}-xcode27-cargo-macos-
 
       - name: Build MacOS Release
-        run: flutter build macos --release
+        run: flutter build macos --release --no-pub
 
       - name: Cache npm packages
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-${{ runner.arch }}-npm-create-dmg
+          key: ${{ runner.os }}-${{ runner.arch }}-npm-create-dmg-8.1.0
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-npm-
 
       - name: Install create-dmg
-        run: npm install -g create-dmg
+        run: npm install -g create-dmg@8.1.0
 
       - name: Package .app into DMG
         run: |
           version=${{ needs.setup.outputs.app-version }}
           cd build/macos/Build/Products/Release/
           # 获取 .app 名称
-          appName=$(ls -d *.app | head -n 1)
+          apps=(*.app)
+          appName="${apps[0]}"
           # 生成 DMG 文件名
           dmgName="${appName%.app}-v$version.dmg"
           echo "Packaging $appName into $dmgName"
@@ -407,6 +447,8 @@ jobs:
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
+          compression-level: 0
           name: macos-app-dmg
           path: build/macos/Build/Products/Release/*.dmg
 
@@ -420,78 +462,66 @@ jobs:
       matrix:
         include:
           - flutter_arch: x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             deb_arch: amd64
           - flutter_arch: arm64
             runner: ubuntu-24.04-arm
             deb_arch: arm64
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ env.BUILD_BRANCH }}
+          ref: ${{ needs.setup.outputs.commit }}
 
-      - name: Setup Flutter (x64)
-        if: ${{ matrix.flutter_arch == 'x64' }}
+      # Linux arm64 has no stable SDK archive. The action checks out the exact
+      # pubspec version from Git when using the main channel.
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: ${{ env.FLUTTER_CHANNEL }}
+          channel: ${{ matrix.flutter_arch == 'arm64' && 'main' || env.FLUTTER_CHANNEL }}
           flutter-version-file: ${{ env.FLUTTER_VERSION_FILE }}
-          architecture: x64
-          cache: true
-          pub-cache: true
-
-      - name: Setup Flutter (arm64)
-        if: ${{ matrix.flutter_arch == 'arm64' }}
-        uses: subosito/flutter-action@v2
-        with:
-          channel: main
-          flutter-version-file: ${{ env.FLUTTER_VERSION_FILE }}
+          architecture: ${{ matrix.flutter_arch }}
           cache: true
           pub-cache: true
 
       - name: Cache Linux Rust build
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             build/linux/${{ matrix.flutter_arch }}/release/plugins/rust_lib_haka_comic/cargokit_build
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-linux-${{ matrix.flutter_arch }}-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/Cargo.toml', 'rust/build.rs', 'rust/src/**/*.rs', 'rust_builder/linux/**', 'rust_builder/cargokit/**') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-ubuntu24-cargo-linux-${{ matrix.flutter_arch }}-${{ hashFiles('rust/Cargo.lock') }}-${{ hashFiles('rust/Cargo.toml', 'rust/build.rs', 'rust/src/**/*.rs', 'rust_builder/linux/**', 'rust_builder/cargokit/**') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-cargo-linux-${{ matrix.flutter_arch }}-${{ hashFiles('rust/Cargo.lock') }}-
-            ${{ runner.os }}-${{ runner.arch }}-cargo-linux-${{ matrix.flutter_arch }}-
+            ${{ runner.os }}-${{ runner.arch }}-ubuntu24-cargo-linux-${{ matrix.flutter_arch }}-${{ hashFiles('rust/Cargo.lock') }}-
+            ${{ runner.os }}-${{ runner.arch }}-ubuntu24-cargo-linux-${{ matrix.flutter_arch }}-
 
       - name: Install Linux build deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libgtk-3-dev clang cmake pkg-config ruby ruby-dev
+          sudo apt-get install -y ninja-build libgtk-3-dev libx11-dev libxi-dev clang cmake pkg-config
+
+      - name: Prepare SQLite native library
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SQLITE_TARGETS: ${{ matrix.flutter_arch }}.linux
+        run: *prepare_sqlite
 
       - name: Prepare Flutter project
         run: |
-          flutter pub get
-          dart run script/prebuild_inject_version.dart
-          dart run script/prebuild_inject_font.dart
+          flutter pub get --enforce-lockfile
+          dart script/prebuild_inject_version.dart
+          dart script/prebuild_inject_font.dart
 
       - name: Build Linux Release
+        id: linux_release
         run: |
-          flutter build linux --release
+          flutter build linux --release --no-pub
           ldd build/linux/${{ matrix.flutter_arch }}/release/bundle/haka_comic
 
-      - name: Cache Ruby gems
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.gem
-            ~/.local/share/gem
-          key: ${{ runner.os }}-${{ runner.arch }}-ruby-fpm
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-ruby-
-
-      - name: Install fpm
-        run: |
-          gem install --user-install fpm --no-document
-          echo "$(ruby -e 'print Gem.user_dir')/bin" >> $GITHUB_PATH
+      - name: Show SQLite hook errors
+        if: failure() && steps.linux_release.outcome == 'failure'
+        run: find .dart_tool/hooks_runner/sqlite3 -name stderr.txt -type f -exec cat {} \;
 
       - name: Package Linux Deb
         shell: bash
@@ -534,29 +564,24 @@ jobs:
           StartupWMClass=$app_id
           EOF
 
-          fpm -s dir -t deb \
-            -n "$pkg_name" \
-            -v "$version" \
-            -a "${{ matrix.deb_arch }}" \
-            --deb-compression xz \
-            --deb-compression-level 9 \
-            --maintainer "raoxwup" \
-            --description "A third-party PICACG project." \
-            --license "GPL-3.0" \
-            --url "https://github.com/raoxwup/haka_comic" \
-            --depends libstdc++6 \
-            --depends libgtk-3-0 \
-            --depends libglib2.0-0 \
-            --depends libblkid1 \
-            --depends liblzma5 \
-            --depends libepoxy0 \
-            -C "$deb_root" \
-            -p "$artifacts_dir/${pkg_name}-v$version-${{ matrix.deb_arch }}.deb" \
-            .
+          mkdir -p "$deb_root/DEBIAN" "$deb_root/usr/share/doc/$pkg_name"
+          cp LICENSE "$deb_root/usr/share/doc/$pkg_name/copyright"
+          cat > "$deb_root/DEBIAN/control" <<EOF
+          Package: $pkg_name
+          Version: $version
+          Architecture: ${{ matrix.deb_arch }}
+          Maintainer: raoxwup <raoxwup@users.noreply.github.com>
+          Description: A third-party PICACG project.
+          Homepage: https://github.com/raoxwup/haka_comic
+          Depends: libstdc++6, libgtk-3-0, libx11-6, libxi6, libglib2.0-0, libblkid1, liblzma5, libepoxy0
+          EOF
+          dpkg-deb --root-owner-group -Zxz -z9 --build "$deb_root" "$artifacts_dir/${pkg_name}-v${version}-${{ matrix.deb_arch }}.deb"
 
       - name: Upload Linux Artifacts
         uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
+          compression-level: 0
           name: linux-packages-${{ matrix.deb_arch }}
           path: artifacts/*
 
@@ -578,11 +603,6 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ env.BUILD_BRANCH }}
-          fetch-depth: 0
-
       - name: Download build artifacts
         uses: actions/download-artifact@v8
         with:
@@ -594,8 +614,8 @@ jobs:
         with:
           tag_name: v${{ needs.setup.outputs.app-version }}+${{ github.run_number }}
           name: v${{ needs.setup.outputs.app-version }}+${{ github.run_number }}
-          target_commitish: ${{ env.BUILD_BRANCH }}
+          target_commitish: ${{ needs.setup.outputs.commit }}
           draft: true
           generate_release_notes: false
           files: release-artifacts/**/*
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
