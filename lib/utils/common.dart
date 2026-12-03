@@ -139,10 +139,11 @@ Future<String> getDefaultDownloadDirectory() async {
   }
 
   if (isAndroid) {
-    final downloadPath = (await getDownloadsDirectory())?.path;
-    if (downloadPath != null) return downloadPath;
-    final externalPath = (await getExternalStorageDirectory())?.path;
-    if (externalPath != null) return externalPath;
+    // Keep the app's original folder name across path_provider_android updates.
+    final external = (await getExternalStorageDirectories())?.firstOrNull;
+    if (external != null) return p.join(external.path, 'downloads');
+    final fallback = await getExternalStorageDirectory();
+    if (fallback != null) return p.join(fallback.path, 'downloads');
   }
 
   return (await getApplicationSupportDirectory()).path;

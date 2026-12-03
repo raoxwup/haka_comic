@@ -2,10 +2,7 @@ use std::fs::File;
 use std::path::Path;
 use walkdir::WalkDir;
 pub use zip::CompressionMethod;
-use zip::{
-    write::{FileOptions, ZipWriter},
-    ZipArchive,
-};
+use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 
 #[flutter_rust_bridge::frb(mirror(CompressionMethod))]
 pub enum _CompressionMethod {
@@ -38,8 +35,7 @@ pub fn compress(
     let file = File::create(output_zip_path).map_err(|e| e.to_string())?;
     let mut zip = ZipWriter::new(file);
 
-    let options: FileOptions<'_, ()> =
-        FileOptions::default().compression_method(compression_method);
+    let options = SimpleFileOptions::default().compression_method(compression_method);
 
     for entry in WalkDir::new(source_folder_path) {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -77,9 +73,10 @@ pub fn decompress(source_zip_path: &str, output_folder_path: &str) -> Result<(),
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
-        let out_path = Path::new(output_folder_path).join(file.mangled_name());
+        let name = file.mangled_name().map_err(|e| e.to_string())?;
+        let out_path = Path::new(output_folder_path).join(name);
 
-        if (*file.name()).ends_with('/') {
+        if file.is_dir() {
             std::fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
         } else {
             if let Some(p) = out_path.parent() {
@@ -97,7 +94,7 @@ pub fn decompress(source_zip_path: &str, output_folder_path: &str) -> Result<(),
 
 pub struct Zipper {
     writer: ZipWriter<File>,
-    options: FileOptions<'static, ()>,
+    options: SimpleFileOptions,
 }
 
 pub fn create_zipper(
@@ -107,7 +104,7 @@ pub fn create_zipper(
     let file = File::create(&zip_path).map_err(|e| e.to_string())?;
     let writer = ZipWriter::new(file);
 
-    let options = FileOptions::default().compression_method(compression_method);
+    let options = SimpleFileOptions::default().compression_method(compression_method);
 
     Ok(Zipper { writer, options })
 }

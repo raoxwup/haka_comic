@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:haka_comic/database/download_task_helper.dart';
 import 'package:haka_comic/network/models.dart';
 import 'package:haka_comic/utils/extension.dart';
@@ -7,9 +8,10 @@ import 'package:haka_comic/views/download/local_comic_files.dart';
 import 'package:path/path.dart' as p;
 
 Future<List<ImageBase>> fetchLocalImages(
-  FetchChapterImagesPayload payload,
-) async {
-  final helper = DownloadTaskHelper();
+  FetchChapterImagesPayload payload, {
+  DownloadTaskHelper? taskHelper,
+}) async {
+  final helper = taskHelper ?? DownloadTaskHelper();
   final comic = await helper.getDownloadComic(payload.id);
   final chapters = await helper.getDownloadChapters(payload.id);
   final chapter = chapters.firstWhere(

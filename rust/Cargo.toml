@@ -16,7 +16,7 @@ rayon = "1.12.0"
 sha2 = "0.10.9"
 tokio = { version = "1", features = ["full"] }
 walkdir = "2.5.0"
-zip = "8.6.0"
+zip = "9.9.0"
 
 [profile.release]
 opt-level = 3
