@@ -14,6 +14,7 @@ import 'package:haka_comic/network/utils.dart';
 import 'package:haka_comic/utils/extension.dart';
 import 'package:haka_comic/utils/log.dart';
 import 'package:haka_comic/views/download/download_storage.dart';
+import 'package:haka_comic/views/download/download_storage_migration.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pool/pool.dart';
@@ -313,6 +314,10 @@ class _DownloadWorker {
     );
 
     final restoredTasks = await _taskHelper.getAll();
+    await DownloadStorageMigrator.adoptAndroid128Downloads(
+      _storage,
+      restoredTasks.map((task) => task.comic.title.legalized),
+    );
     _tasks.addAll(restoredTasks);
 
     for (final task in _tasks) {

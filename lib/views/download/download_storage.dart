@@ -43,6 +43,16 @@ class DownloadStorage {
 
   bool get isAndroidSaf => androidTreeUri != null;
 
+  /// 1.2.8 used this sibling of the original Android default directory.
+  String? get android128DownloadPath {
+    final root = localRootPath;
+    if (!isAndroid || root == null || p.basename(root) != 'downloads') {
+      return null;
+    }
+    final parent = p.dirname(root);
+    return p.basename(parent) == 'files' ? p.join(parent, 'Download') : null;
+  }
+
   Map<String, Object?> toDescriptor() => {
     'type': isAndroidSaf ? 'androidSaf' : 'local',
     'location': androidTreeUri ?? localRootPath,
