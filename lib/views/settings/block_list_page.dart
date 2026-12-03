@@ -65,9 +65,18 @@ class BlockListPage extends StatelessWidget {
                 );
               },
             ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _promptAndInsert(context),
-        child: const Icon(Icons.add),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Align(
+          alignment: AlignmentDirectional.centerEnd,
+          heightFactor: 1,
+          child: FilledButton.icon(
+            onPressed: () => _promptAndInsert(context),
+            icon: const Icon(Icons.add),
+            label: Text(addDialogTitle),
+          ),
+        ),
       ),
     );
   }
