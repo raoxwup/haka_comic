@@ -149,9 +149,7 @@ jobs:
           done
 
       - name: Prepare Flutter project
-        run: |
-          flutter pub get --enforce-lockfile
-          dart script/prebuild_inject_version.dart
+        run: flutter pub get --enforce-lockfile
 
       - name: Build APKs
         env:
@@ -196,9 +194,7 @@ jobs:
       - run: xcodebuild -version
 
       - name: Prepare Flutter project
-        run: |
-          flutter pub get --enforce-lockfile
-          dart script/prebuild_inject_version.dart
+        run: flutter pub get --enforce-lockfile
 
       - name: Cache CocoaPods
         uses: actions/cache@v6
@@ -258,10 +254,7 @@ jobs:
 
       - name: Prepare Flutter project
         shell: pwsh
-        run: |
-          flutter pub get --enforce-lockfile
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dart script/prebuild_inject_version.dart
+        run: flutter pub get --enforce-lockfile
 
       - name: Cache Windows Rust build
         uses: actions/cache@v6
@@ -385,9 +378,7 @@ jobs:
           pub-cache: true
 
       - name: Prepare Flutter project
-        run: |
-          flutter pub get --enforce-lockfile
-          dart script/prebuild_inject_version.dart
+        run: flutter pub get --enforce-lockfile
 
       - name: Cache CocoaPods
         uses: actions/cache@v6
@@ -510,7 +501,6 @@ jobs:
       - name: Prepare Flutter project
         run: |
           flutter pub get --enforce-lockfile
-          dart script/prebuild_inject_version.dart
           dart script/prebuild_inject_font.dart
 
       - name: Build Linux Release
