@@ -14,6 +14,14 @@
       "iconURL": "https://raw.githubusercontent.com/raoxwup/haka_comic/main/assets/icons/ios/AppIcon.png",
       "versions": [
         {
+          "version": "1.2.9",
+          "buildVersion": "1.2.9",
+          "date": "2026-12-07T08:11:32Z",
+          "downloadURL": "https://github.com/raoxwup/haka_comic/releases/download/1.2.9/no-codesign-ios-v1.2.9.ipa",
+          "size": 12838828,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "1.2.8",
           "buildVersion": "1.2.8",
           "date": "2026-12-03T09:55:01Z",
@@ -43,14 +51,6 @@
           "date": "2026-05-21T13:17:01Z",
           "downloadURL": "https://github.com/raoxwup/haka_comic/releases/download/1.2.5/no-codesign-ios-v1.2.5.ipa",
           "size": 17132831,
-          "minOSVersion": "13.0"
-        },
-        {
-          "version": "1.2.4",
-          "buildVersion": "1.2.4",
-          "date": "2026-05-14T08:31:39Z",
-          "downloadURL": "https://github.com/raoxwup/haka_comic/releases/download/1.2.4/no-codesign-ios-v1.2.4.ipa",
-          "size": 12953456,
           "minOSVersion": "13.0"
         }
       ],
