@@ -1,0 +1,10 @@
+HaKa Comic is a third-party, open-source comic reader for PicACG.
+
+Features:
+- Browse comic categories and lists
+- Search for comics and view details
+- Read chapters with configurable reading options
+- Download chapters for offline reading
+- Manage favorites, reading history, and local files
+
+This app is not affiliated with or endorsed by PicACG.

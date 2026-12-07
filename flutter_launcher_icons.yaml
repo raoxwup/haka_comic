@@ -1,9 +1,9 @@
 # flutter pub run flutter_launcher_icons
 flutter_launcher_icons:
-  image_path: "assets/icons/android/icon.png"
+  image_path: "fastlane/metadata/android/en-US/images/icon.png"
 
   android: true
-  image_path_android: "assets/icons/android/icon.png"
+  image_path_android: "fastlane/metadata/android/en-US/images/icon.png"
   min_sdk_android: 21 # android min sdk min:16, default 21
   adaptive_icon_background: "assets/icons/android/ic_launcher_background.png"
   adaptive_icon_foreground: "assets/icons/android/ic_launcher_foreground.png"
