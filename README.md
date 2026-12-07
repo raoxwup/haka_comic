@@ -13,7 +13,7 @@
 
 | 分类浏览                                          | 漫画列表                                              | 漫画详情                                              | 阅读界面                                          |
 | ------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------- |
-| <img src="./fastlane/metadata/android/zh-CN/images/phoneScreenshots/1.png" width="200"> | <img src="./fastlane/metadata/android/zh-CN/images/phoneScreenshots/2.png" width="200"> | <img src="./fastlane/metadata/android/zh-CN/images/phoneScreenshots/3.png" width="200"> | <img src="./fastlane/metadata/android/zh-CN/images/phoneScreenshots/4.png" width="200"> |
+| <img src="./fastlane/metadata/android/zh-CN/images/phoneScreenshots/1-分类.png" width="200"> | <img src="./fastlane/metadata/android/zh-CN/images/phoneScreenshots/2-漫画列表.png" width="200"> | <img src="./fastlane/metadata/android/zh-CN/images/phoneScreenshots/3-漫画详情.png" width="200"> | <img src="./fastlane/metadata/android/zh-CN/images/phoneScreenshots/4-阅读.png" width="200"> |
 | <img src="./screenshots/pc-分类.png" width="200"> | <img src="./screenshots/pc-漫画列表.png" width="200"> | <img src="./screenshots/pc-漫画详情.png" width="200"> | <img src="./screenshots/pc-阅读.png" width="200"> |
 
 **截图已经过时，以实际项目界面为主**
