@@ -9,7 +9,7 @@ import 'package:haka_comic/utils/log.dart';
 import 'package:haka_comic/utils/request/request.dart';
 import 'package:haka_comic/views/comics/common_tmi_list.dart';
 import 'package:haka_comic/widgets/error_page.dart';
-import 'package:haka_comic/widgets/ui_image.dart';
+import 'package:haka_comic/widgets/ui_avatar.dart';
 
 class Rank extends StatefulWidget {
   const Rank({super.key});
@@ -147,13 +147,7 @@ class _KnightRankState extends State<KnightRank> with RequestMixin {
                 spacing: 8,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  UiImage(
-                    url: user.avatar?.url ?? '',
-                    cacheKey: user.avatar?.cacheKey,
-                    width: 48,
-                    height: 48,
-                    shape: .circle,
-                  ),
+                  UiAvatar(source: user.avatar, size: 48),
                   Expanded(
                     child: Column(
                       spacing: 4,

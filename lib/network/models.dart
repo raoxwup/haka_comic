@@ -107,6 +107,22 @@ class ImageDetail {
   }
 }
 
+// 服务端的默认头像可能只有文件名，没有可用的图片服务器。
+ImageDetail? _avatarFromJson(Object? value) {
+  if (value is! Map<String, dynamic>) return null;
+  final server = value['fileServer'];
+  final path = value['path'];
+  if (server is! String || server.trim().isEmpty) return null;
+  if (path is! String || path.trim().isEmpty) return null;
+
+  final name = value['originalName'];
+  return ImageDetail(
+    fileServer: server,
+    path: path,
+    originalName: name is String ? name : '',
+  );
+}
+
 @JsonSerializable()
 class Category {
   @JsonKey(name: '_id')
@@ -307,6 +323,7 @@ class Creator {
 
   final String role;
 
+  @JsonKey(fromJson: _avatarFromJson)
   final ImageDetail? avatar;
 
   final List<String> characters;
@@ -1160,6 +1177,7 @@ class User {
   @JsonKey(defaultValue: "")
   final String created_at;
 
+  @JsonKey(fromJson: _avatarFromJson)
   final ImageDetail? avatar;
 
   @JsonKey(defaultValue: false)
