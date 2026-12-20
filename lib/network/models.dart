@@ -264,6 +264,22 @@ class Doc extends ComicBase {
   factory Doc.fromJson(Map<String, dynamic> json) => _$DocFromJson(json);
 
   Map<String, dynamic> toJson() => _$DocToJson(this);
+
+  Doc copyWith({int? totalLikes, int? likesCount}) => Doc(
+    author: author,
+    categories: categories,
+    epsCount: epsCount,
+    finished: finished,
+    id: id,
+    likesCount: likesCount ?? this.likesCount,
+    pagesCount: pagesCount,
+    thumb: thumb,
+    title: title,
+    totalLikes: totalLikes ?? this.totalLikes,
+    totalViews: totalViews,
+    uid: uid,
+    tags: tags,
+  );
 }
 
 @freezed
