@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:haka_comic/network/comic_likes.dart';
 import 'package:haka_comic/network/http.dart';
 import 'package:haka_comic/network/models.dart';
 import 'package:haka_comic/providers/block_provider.dart';
@@ -84,11 +87,38 @@ class _ComicRankState extends State<ComicRank>
     defaultParams: ComicRankPayload(type: widget.type),
     onSuccess: (data, _) {
       Log.i('Fetch comic rank success', data.toString());
+      unawaited(_resolveLikes(data.comics));
     },
     onError: (e, _) {
       Log.e('Fetch comic rank error', error: e);
     },
   );
+
+  Future<void> _resolveLikes(List<Doc> comics) async {
+    final uids = <String>{
+      for (final comic in comics)
+        if (ComicLikes.get(comic.uid) == null) comic.uid,
+    }.toList();
+    if (uids.isEmpty) return;
+
+    const concurrency = 4;
+    var next = 0;
+
+    Future<void> worker() async {
+      while (mounted && next < uids.length) {
+        final uid = uids[next++];
+        try {
+          await ComicLikes.fetch(uid);
+          if (!mounted) return;
+          setState(() {});
+        } catch (e) {
+          Log.w('Fetch rank comic likes error', error: e);
+        }
+      }
+    }
+
+    await Future.wait(List.generate(concurrency, (_) => worker()));
+  }
 
   @override
   List<RequestHandler> registerHandler() => [_handler];
@@ -99,7 +129,10 @@ class _ComicRankState extends State<ComicRank>
 
     return switch (_handler.state) {
       Success(:final data) => CommonTMIList(
-        comics: context.filtered(data.comics),
+        comics: context.filtered(data.comics).map((comic) {
+          final likes = ComicLikes.get(comic.uid);
+          return likes == null ? comic : comic.copyWith(totalLikes: likes);
+        }).toList(),
       ),
       Error(:final error) => ErrorPage(
         errorMessage: error.toString(),

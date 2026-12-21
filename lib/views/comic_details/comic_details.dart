@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:haka_comic/database/history_helper.dart';
 import 'package:haka_comic/database/read_record_helper.dart';
+import 'package:haka_comic/network/comic_likes.dart';
 import 'package:haka_comic/network/http.dart';
 import 'package:haka_comic/network/models.dart';
 import 'package:haka_comic/router/aware_page_wrapper.dart';
@@ -43,6 +44,7 @@ class _ComicDetailsState extends State<ComicDetails> with RequestMixin {
     onSuccess: (data, _) {
       Log.i('Fetch comic details', data);
       _hisHelper.insert(data.comic);
+      ComicLikes.set(data.comic.id, data.comic.totalLikes);
     },
     onError: (e, _) {
       Log.e('Fetch comic details error', error: e);
