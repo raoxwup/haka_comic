@@ -96,7 +96,8 @@ class ImageDetail {
   );
 
   // web代理
-  String get proxyUrl => directUrl.replaceFirst('picacomic', 'go2778');
+  String get proxyUrl =>
+      directUrl.replaceFirst(Api.picacomic.imageUrl, AppConf().api.imageUrl);
 
   String get url => AppConf().api == Api.picacomic ? directUrl : proxyUrl;
 

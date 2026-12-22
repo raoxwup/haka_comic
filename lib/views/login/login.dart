@@ -119,7 +119,7 @@ class _LoginState extends State<Login> with RequestMixin {
             padding: const EdgeInsets.symmetric(horizontal: 16),
           ),
           onPressed: () => context.push('/api_settings'),
-          child: const Text('API切换'),
+          child: const Text('节点切换'),
         ),
         MenuItemButton(
           style: MenuItemButton.styleFrom(

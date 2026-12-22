@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:crypto/crypto.dart';
 import 'package:haka_comic/config/app_config.dart';
 
@@ -27,12 +28,19 @@ enum ImageQuality {
 }
 
 enum Api {
-  picacomic('https://picaapi.picacomic.com/'),
-  go2778('https://picaapi.go2778.com/');
+  picacomic('https://picaapi.picacomic.com/', "picacomic.com", "官方直连"),
+  go2778('https://picaapi.go2778.com/', "go2778.com", "分流1（备选）"),
+  part26art('https://picaapi.part26.art/', "part26.art", "分流2"),
+  part26click("https://picaapi.part26.click/", "part26.click", "分流3"),
+  part26help("https://picaapi.part26.help/", "part26.help", "分流4"),
+  part26sbs("https://picaapi.part26.sbs/", "part26.sbs", "分流5"),
+  part26top("https://picaapi.part26.top/", "part26.top", "分流6");
 
   final String host;
+  final String imageUrl;
+  final String title;
 
-  const Api(this.host);
+  const Api(this.host, this.imageUrl, this.title);
 
   static Api fromName(String? name) {
     return Api.values.firstWhere(

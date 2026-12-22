@@ -18,7 +18,7 @@ class _ApiSettingsState extends State<ApiSettings> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('API切换')),
+      appBar: AppBar(title: const Text('节点切换')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
@@ -81,7 +81,7 @@ class _ApiTile extends StatelessWidget {
           color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
         ),
       ),
-      title: Text(api.name),
+      title: Text(api.title),
       subtitle: Text(_apiDescription(api)),
       trailing: Icon(
         selected ? Icons.check_circle : Icons.radio_button_unchecked,
@@ -96,7 +96,7 @@ class _ApiTile extends StatelessWidget {
   String _apiDescription(Api api) {
     return switch (api) {
       Api.picacomic => '官方直连，适合可直接访问官方接口的网络环境',
-      Api.go2778 => 'CDN中转，通常国内网络可直接访问，但速度较慢',
+      _ => 'CDN中转，通常国内网络可直接访问，但速度较慢',
     };
   }
 }

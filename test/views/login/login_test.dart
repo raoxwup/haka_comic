@@ -33,7 +33,7 @@ void main() {
 
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
 
-    expect(find.text('API切换'), findsNothing);
+    expect(find.text('节点切换'), findsNothing);
     expect(find.text('代理设置'), findsNothing);
 
     final settingsMenu = find.byTooltip('设置');
