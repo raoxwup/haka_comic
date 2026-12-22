@@ -51,6 +51,16 @@ class _LoginState extends State<Login> with RequestMixin {
 
   void _update(_) => setState(() {});
 
+  Future<void> _openRegister() async {
+    final credentials = await context.push<LoginPayload>('/register');
+    if (!mounted || credentials == null) return;
+    setState(() {
+      _emailController.text = credentials.email;
+      _passwordController.text = credentials.password;
+      _showPassword = false;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -119,7 +129,7 @@ class _LoginState extends State<Login> with RequestMixin {
             padding: const EdgeInsets.symmetric(horizontal: 16),
           ),
           onPressed: () => context.push('/api_settings'),
-          child: const Text('节点切换'),
+          child: const Text('线路切换'),
         ),
         MenuItemButton(
           style: MenuItemButton.styleFrom(
@@ -196,10 +206,7 @@ class _LoginState extends State<Login> with RequestMixin {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 const Text('没有账号？'),
-                TextButton(
-                  onPressed: () => context.push('/register'),
-                  child: const Text('注册'),
-                ),
+                TextButton(onPressed: _openRegister, child: const Text('注册')),
               ],
             ),
           ],

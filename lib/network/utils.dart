@@ -27,20 +27,44 @@ enum ImageQuality {
   }
 }
 
+enum ApiType { direct, proxy }
+
 enum Api {
-  picacomic('https://picaapi.picacomic.com/', "picacomic.com", "官方直连"),
-  go2778('https://picaapi.go2778.com/', "go2778.com", "分流1（备选）"),
-  part26art('https://picaapi.part26.art/', "part26.art", "分流2"),
-  part26click("https://picaapi.part26.click/", "part26.click", "分流3"),
-  part26help("https://picaapi.part26.help/", "part26.help", "分流4"),
-  part26sbs("https://picaapi.part26.sbs/", "part26.sbs", "分流5"),
-  part26top("https://picaapi.part26.top/", "part26.top", "分流6");
+  picacomic(
+    'https://picaapi.picacomic.com/',
+    "picacomic.com",
+    "官方直连",
+    ApiType.direct,
+  ),
+
+  part26art('https://picaapi.part26.art/', "part26.art", "分流2", ApiType.proxy),
+
+  part26click(
+    "https://picaapi.part26.click/",
+    "part26.click",
+    "分流3",
+    ApiType.proxy,
+  ),
+
+  part26help(
+    "https://picaapi.part26.help/",
+    "part26.help",
+    "分流4",
+    ApiType.proxy,
+  ),
+
+  part26sbs("https://picaapi.part26.sbs/", "part26.sbs", "分流5", ApiType.proxy),
+
+  part26top("https://picaapi.part26.top/", "part26.top", "分流6", ApiType.proxy),
+
+  go2778('https://picaapi.go2778.com/', "go2778.com", "分流1（备选）", ApiType.proxy);
 
   final String host;
   final String imageUrl;
   final String title;
+  final ApiType type;
 
-  const Api(this.host, this.imageUrl, this.title);
+  const Api(this.host, this.imageUrl, this.title, this.type);
 
   static Api fromName(String? name) {
     return Api.values.firstWhere(

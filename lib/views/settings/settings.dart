@@ -43,9 +43,8 @@ class Settings extends StatelessWidget {
                 const ChangeImageQuality(),
                 MenuListTile.withAction(
                   icon: Icons.network_check_outlined,
-                  title: '节点切换',
+                  title: '线路切换',
                   onTap: () => context.push('/api_settings'),
-                  subtitle: const Text('修改访问的服务器地址'),
                 ),
                 MenuListTile.withAction(
                   icon: Icons.topic_outlined,
