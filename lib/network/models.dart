@@ -80,31 +80,31 @@ class ImageDetail {
     return null;
   }
 
-  String normalizeUrl(String url) {
-    final uri = Uri.parse(url);
+  String get directUrl => _urlForApi(Api.picacomic);
 
-    final normalizedPath = uri.path.replaceAll(RegExp(r'/+'), '/');
-
-    return uri.replace(path: normalizedPath).toString();
-  }
-
-  // 直连
-  String get directUrl => normalizeUrl(
-    fileServer.contains('static')
-        ? '$fileServer/$path'
-        : '$fileServer/static/$path',
-  );
-
-  // web代理
-  String get proxyUrl =>
-      directUrl.replaceFirst(Api.picacomic.imageUrl, AppConf().api.imageUrl);
-
-  String get url => AppConf().api == Api.picacomic ? directUrl : proxyUrl;
+  String get url => _urlForApi(AppConf().api);
 
   String get cacheKey => path;
 
-  String getIsolateDownloadUrl(Api api) {
-    return api == Api.picacomic ? directUrl : proxyUrl;
+  // 下载 Isolate 不共享主 Isolate 的 AppConf，使用任务读取的线路。
+  String getIsolateDownloadUrl(Api api) => _urlForApi(api);
+
+  String _urlForApi(Api api) {
+    final uri = Uri.parse(
+      fileServer.contains('static')
+          ? '$fileServer/$path'
+          : '$fileServer/static/$path',
+    );
+    final domain = Api.picacomic.imageUrl;
+    final host = uri.host;
+    String? proxyHost;
+    if (api.type == ApiType.proxy &&
+        (host == domain || host.endsWith('.$domain'))) {
+      proxyHost = host.substring(0, host.length - domain.length) + api.imageUrl;
+    }
+
+    final normalizedPath = uri.path.replaceAll(RegExp(r'/+'), '/');
+    return uri.replace(host: proxyHost, path: normalizedPath).toString();
   }
 }
 

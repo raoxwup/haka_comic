@@ -1,4 +1,6 @@
 import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:haka_comic/network/models.dart';
 import 'package:haka_comic/views/download/background_downloader.dart';
 import 'package:path_provider/path_provider.dart';
@@ -90,6 +92,9 @@ final migrations = SqliteMigrations()
 class DownloadTaskHelper {
   DownloadTaskHelper._create();
 
+  @visibleForTesting
+  DownloadTaskHelper.forTesting(this._db) : isInitialized = true;
+
   static final _instance = DownloadTaskHelper._create();
 
   factory DownloadTaskHelper() => _instance;
@@ -171,17 +176,28 @@ class DownloadTaskHelper {
           ],
         );
 
+        // 沿用 SQLite CURRENT_TIMESTAMP 的 UTC 格式，保留小数秒以区分批量添加的任务。
+        final addedAt = task.lastChapterAddedAt.toString().replaceFirst(
+          'Z',
+          '',
+        );
         await tx.executeBatch(
           '''
-            INSERT INTO download_chapter (id, title, chapter_order, task_id)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO download_chapter (id, title, chapter_order, task_id, created_at)
+            VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               title = excluded.title,
               chapter_order = excluded.chapter_order,
               task_id = excluded.task_id
           ''',
           task.chapters.map((chapter) {
-            return [chapter.id, chapter.title, chapter.order, task.comic.id];
+            return [
+              chapter.id,
+              chapter.title,
+              chapter.order,
+              task.comic.id,
+              addedAt,
+            ];
           }).toList(),
         );
 
@@ -217,6 +233,10 @@ class DownloadTaskHelper {
           t.completed,
           t.status,
           t.source,
+          COALESCE(
+            (SELECT MAX(ch.created_at) FROM download_chapter ch WHERE ch.task_id = t.id),
+            t.created_at
+          ) AS last_chapter_added_at,
           c.title,
           c.cover,
           c.image
@@ -241,6 +261,9 @@ class DownloadTaskHelper {
                   image: ImageDetail.tryParse(row['image']),
                 ),
                 chapters: [],
+                lastChapterAddedAt: DateTime.parse(
+                  '${row['last_chapter_added_at']}Z',
+                ),
                 source: DownloadTaskSource.fromName(row['source']),
               )
               ..total = row['total']

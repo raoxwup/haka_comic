@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
 import 'package:haka_comic/network/models.dart';
 import 'package:haka_comic/utils/extension.dart';
 import 'package:haka_comic/utils/request/request.dart';
@@ -27,6 +26,20 @@ class _CommentInputState extends State<CommentInput> with RequestMixin {
   void dispose() {
     _commentController.dispose();
     super.dispose();
+  }
+
+  void _close() {
+    if (ModalRoute.isCurrentOf(context) == true) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _send(String content) async {
+    if (_handler.state.loading || ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    await _handler.run(SendCommentPayload(id: widget.id, content: content));
+    if (mounted && _handler.state is Success) _close();
   }
 
   @override
@@ -60,18 +73,12 @@ class _CommentInputState extends State<CommentInput> with RequestMixin {
               children: [
                 const Spacer(),
                 TextButton(
-                  onPressed: () => context.pop(),
+                  onPressed: _close,
                   child: Text('取消', style: context.textTheme.bodyMedium),
                 ),
                 Button.text(
                   isLoading: _handler.state.loading,
-                  onPressed: content.isEmpty
-                      ? null
-                      : () {
-                          _handler.run(
-                            SendCommentPayload(id: widget.id, content: content),
-                          );
-                        },
+                  onPressed: content.isEmpty ? null : () => _send(content),
                   child: const Text('发送'),
                 ),
               ],

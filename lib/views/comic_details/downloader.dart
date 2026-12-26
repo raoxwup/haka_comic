@@ -20,6 +20,8 @@ class Downloader extends StatefulWidget {
 }
 
 class _DownloaderState extends State<Downloader> {
+  bool _submitted = false;
+
   /// 选中的章节
   List<Chapter> selectedChapters = [];
 
@@ -32,6 +34,7 @@ class _DownloaderState extends State<Downloader> {
     final downloadChapters = await downloadTaskHelper.getDownloadChapters(
       widget.downloadComic.id,
     );
+    if (!mounted) return;
     setState(() {
       downloadedChapterIds = downloadChapters
           .map((chapter) => chapter.id)
@@ -40,7 +43,8 @@ class _DownloaderState extends State<Downloader> {
   }
 
   void startDownload(List<Chapter> chapters) {
-    if (chapters.isEmpty) return;
+    if (_submitted || chapters.isEmpty) return;
+    _submitted = true;
     BackgroundDownloader.addTask(
       ComicDownloadTask(
         comic: widget.downloadComic,

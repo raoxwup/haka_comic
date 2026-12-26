@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_context_menu/flutter_context_menu.dart';
@@ -81,6 +83,9 @@ class _DownloadsState extends State<Downloads> {
   late final StreamSubscription _subscription;
   late final StreamSubscription<int> _speedSubscription;
   late final StreamSubscription<void> _storageSubscription;
+  final _searchController = TextEditingController();
+  final _searchFocusNode = FocusNode();
+  bool _isSearching = false;
   bool _isSelecting = false;
   Set<String> _selectedTaskIds = {};
   int _downloadSpeed = 0;
@@ -93,7 +98,7 @@ class _DownloadsState extends State<Downloads> {
     _resolveStorage();
     _subscription =
         (widget.taskStream ?? BackgroundDownloader.streamController.stream)
-            .listen((event) => setState(() => tasks = event));
+            .listen(_onTasksChanged);
     _speedSubscription =
         (widget.speedStream ??
                 BackgroundDownloader.speedStreamController.stream)
@@ -109,6 +114,8 @@ class _DownloadsState extends State<Downloads> {
     _subscription.cancel();
     _speedSubscription.cancel();
     _storageSubscription.cancel();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -121,17 +128,80 @@ class _DownloadsState extends State<Downloads> {
     }
   }
 
+  void _onTasksChanged(List<ComicDownloadTask> event) {
+    // 仅排序展示副本，添加时间相同时保留下载队列的相对顺序。
+    final sorted = event.toList();
+    mergeSort(
+      sorted,
+      compare: (a, b) => a.lastChapterAddedAt.compareTo(b.lastChapterAddedAt),
+    );
+    setState(() {
+      tasks = sorted;
+      if (_selectedTaskIds.isNotEmpty) {
+        _selectedTaskIds.retainAll(
+          _filterByTitle(tasks).map((task) => task.comic.id),
+        );
+      }
+    });
+  }
+
   List<ComicDownloadTask> get _selectedTasks {
     return tasks
         .where((task) => _selectedTaskIds.contains(task.comic.id))
         .toList();
   }
 
+  Iterable<ComicDownloadTask> _filterByTitle(
+    Iterable<ComicDownloadTask> items,
+  ) {
+    final keyword = _searchController.text.trim().toLowerCase();
+    if (keyword.isEmpty) return items;
+    return items.where(
+      (task) => task.comic.title.toLowerCase().contains(keyword),
+    );
+  }
+
   List<ComicDownloadTask> get _displayTasks {
-    return switch (_sortOrder) {
+    final ordered = switch (_sortOrder) {
       DownloadTaskSortOrder.oldestFirst => tasks,
-      DownloadTaskSortOrder.newestFirst => tasks.reversed.toList(),
+      DownloadTaskSortOrder.newestFirst => tasks.reversed,
     };
+    final filtered = _filterByTitle(ordered);
+    return filtered is List<ComicDownloadTask> ? filtered : filtered.toList();
+  }
+
+  void _toggleSearch() {
+    setState(() => _isSearching = !_isSearching);
+    if (_isSearching) {
+      _searchFocusNode.requestFocus();
+    } else {
+      _searchFocusNode.unfocus();
+      _searchController.clear();
+    }
+  }
+
+  Widget _buildSearchField() {
+    return TextField(
+      controller: _searchController,
+      focusNode: _searchFocusNode,
+      textInputAction: TextInputAction.search,
+      textAlignVertical: TextAlignVertical.center,
+      decoration: InputDecoration(
+        hintText: '按标题筛选',
+        border: InputBorder.none,
+        suffixIcon: _searchController.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: '清空',
+                icon: const Icon(Icons.clear),
+                onPressed: () {
+                  setState(_searchController.clear);
+                  _searchFocusNode.requestFocus();
+                },
+              ),
+      ),
+      onChanged: (_) => setState(() {}),
+    );
   }
 
   void _setSortOrder(DownloadTaskSortOrder sortOrder) {
@@ -388,6 +458,8 @@ class _DownloadsState extends State<Downloads> {
         if (didPop) return;
         if (_isSelecting) {
           close();
+        } else if (_isSearching) {
+          _toggleSearch();
         } else {
           context.pop();
         }
@@ -399,16 +471,20 @@ class _DownloadsState extends State<Downloads> {
                 onClose: close,
                 onDeselectAll: () => setState(() => _selectedTaskIds.clear()),
                 onSelectAll: () => setState(
-                  () => _selectedTaskIds = tasks.map((e) => e.comic.id).toSet(),
+                  () => _selectedTaskIds = displayTasks
+                      .map((e) => e.comic.id)
+                      .toSet(),
                 ),
                 onInvertSelection: () {
-                  final allIds = tasks.map((e) => e.comic.id).toSet();
+                  final allIds = displayTasks.map((e) => e.comic.id).toSet();
                   setState(() {
                     _selectedTaskIds = allIds.difference(_selectedTaskIds);
                   });
                 },
               )
             : _NormalAppBar(
+                searchField: _isSearching ? _buildSearchField() : null,
+                onToggleSearch: _toggleSearch,
                 onEnterSelection: () => setState(() => _isSelecting = true),
                 onImportLocalComic: _importLocalComic,
                 downloadSpeed: _downloadSpeed,
@@ -418,7 +494,15 @@ class _DownloadsState extends State<Downloads> {
         body: SafeArea(
           child: CustomScrollView(
             slivers: [
-              if (tasks.isEmpty) const SliverToBoxAdapter(child: Empty()),
+              if (displayTasks.isEmpty)
+                SliverToBoxAdapter(
+                  child: tasks.isEmpty
+                      ? const Empty()
+                      : const SizedBox(
+                          height: 200,
+                          child: Center(child: Text('没有匹配的下载任务')),
+                        ),
+                ),
               SliverGrid.builder(
                 gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                   maxCrossAxisExtent: UiMode.m1(context)
@@ -535,6 +619,8 @@ class _SelectionAppBar extends StatelessWidget implements PreferredSizeWidget {
 }
 
 class _NormalAppBar extends StatelessWidget implements PreferredSizeWidget {
+  final Widget? searchField;
+  final VoidCallback onToggleSearch;
   final VoidCallback onEnterSelection;
   final VoidCallback onImportLocalComic;
   final int downloadSpeed;
@@ -542,6 +628,8 @@ class _NormalAppBar extends StatelessWidget implements PreferredSizeWidget {
   final ValueChanged<DownloadTaskSortOrder> onSortOrderChanged;
 
   const _NormalAppBar({
+    required this.searchField,
+    required this.onToggleSearch,
     required this.onEnterSelection,
     required this.onImportLocalComic,
     required this.downloadSpeed,
@@ -552,13 +640,24 @@ class _NormalAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     return AppBar(
-      title: const Text('我的下载'),
+      leading: searchField == null
+          ? null
+          : BackButton(onPressed: onToggleSearch),
+      title: searchField ?? const Text('我的下载'),
+      titleSpacing: 8,
       actions: [
-        IconButton(
-          tooltip: '导入漫画',
-          onPressed: onImportLocalComic,
-          icon: const Icon(Icons.file_upload),
-        ),
+        if (searchField == null) ...[
+          IconButton(
+            tooltip: '按标题筛选',
+            onPressed: onToggleSearch,
+            icon: const Icon(Icons.search),
+          ),
+          IconButton(
+            tooltip: '导入漫画',
+            onPressed: onImportLocalComic,
+            icon: const Icon(Icons.file_upload),
+          ),
+        ],
         PopupMenuButton<DownloadTaskSortOrder>(
           tooltip: '排序',
           icon: const Icon(Icons.sort),

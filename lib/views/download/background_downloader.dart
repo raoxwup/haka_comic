@@ -320,10 +320,6 @@ class _DownloadWorker {
     );
     _tasks.addAll(restoredTasks);
 
-    for (final task in _tasks) {
-      _cancelTokens[task.comic.id] = CancelToken();
-    }
-
     final normalizedTasks = _normalizeRestoredTasks();
     for (final task in normalizedTasks) {
       await _persistence.flushTaskProgress(task);
@@ -384,17 +380,11 @@ class _DownloadWorker {
     final currentDownloadingTask = _findDownloadingTask();
 
     if (existingTask != null) {
-      final existingChapterIds = existingTask.chapters.map((e) => e.id).toSet();
-      final newChapters = incomingTask.chapters
-          .where((chapter) => !existingChapterIds.contains(chapter.id))
-          .toList();
-
-      if (newChapters.isEmpty) {
+      if (!existingTask.mergeNewChapters(incomingTask)) {
         _publishTasks();
         return;
       }
 
-      existingTask.chapters.addAll(newChapters);
       _sortChapters(existingTask);
 
       if (currentDownloadingTask == null ||
@@ -415,7 +405,6 @@ class _DownloadWorker {
         ? DownloadTaskStatus.downloading
         : DownloadTaskStatus.queued;
 
-    _cancelTokens[incomingTask.comic.id] = CancelToken();
     _tasks.add(incomingTask);
 
     await _persistence.persistTaskStructure(incomingTask);
@@ -525,7 +514,6 @@ class _DownloadWorker {
       }
 
       _cancelTaskExecution(taskId);
-      _cancelTokens.remove(taskId);
       deletingTasks.add(task);
     }
 
@@ -609,7 +597,8 @@ class _DownloadWorker {
     // 导入任务恒为 completed，不会走到这里。
     final taskId = task.comic.id;
     final sessionId = _openTaskSession(taskId);
-    final cancelToken = _replaceCancelToken(taskId);
+    final cancelToken = CancelToken();
+    _cancelTokens[taskId] = cancelToken;
 
     try {
       await _prepareTask(task, sessionId);
@@ -656,6 +645,8 @@ class _DownloadWorker {
       await _markTaskAsError(task, error, stackTrace, sessionId);
     } catch (error, stackTrace) {
       await _markTaskAsError(task, error, stackTrace, sessionId);
+    } finally {
+      _cancelTokens.remove(taskId);
     }
   }
 
@@ -1008,17 +999,12 @@ class _DownloadWorker {
     return nextSessionId;
   }
 
-  CancelToken _replaceCancelToken(String taskId) {
-    _cancelTokens[taskId]?.cancel();
-    final token = CancelToken();
-    _cancelTokens[taskId] = token;
-    return token;
-  }
-
   void _cancelTaskExecution(String taskId) {
     _taskSessionIds[taskId] = (_taskSessionIds[taskId] ?? 0) + 1;
-    _cancelTokens[taskId]?.cancel();
-    _cancelTokens[taskId] = CancelToken();
+    final token = _cancelTokens[taskId];
+    if (token != null && !token.isCancelled) {
+      token.cancel();
+    }
   }
 
   bool _canContinueTask(String taskId, int sessionId) {

@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
 import 'package:haka_comic/mixin/pagination.dart';
 import 'package:haka_comic/network/http.dart';
 import 'package:haka_comic/network/models.dart';
@@ -158,8 +157,7 @@ class _SubCommentsPageState extends State<SubCommentsPage>
           manual: true,
           onSuccess: (data, _) {
             Log.i('Send reply success', 'reply');
-            _refresh();
-            context.pop();
+            if (mounted) _refresh();
           },
           onError: (e, _) {
             Log.e('Send reply error', error: e);
