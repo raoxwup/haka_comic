@@ -25,8 +25,25 @@ class Reader extends StatefulWidget {
 }
 
 class _ReaderState extends State<Reader> {
-  // double _scrollAccumulator = 0.0;
-  // static const double _hideToolbarScrollThreshold = 30.0;
+  static const _collapseMenuLockThreshold = 30.0;
+  double _menuLockScrollDistance = 0;
+
+  bool _onReaderScroll(ScrollNotification notification) {
+    // 进度条跳页也会触发滚动通知，这里只收起展开的菜单锁。
+    if (notification is ScrollEndNotification ||
+        !context.reader.menuLockExpanded ||
+        !context.stateReader.lockMenu) {
+      _menuLockScrollDistance = 0;
+    } else if (notification is ScrollUpdateNotification) {
+      _menuLockScrollDistance += (notification.scrollDelta ?? 0).abs();
+      if (_menuLockScrollDistance >= _collapseMenuLockThreshold) {
+        _menuLockScrollDistance = 0;
+        context.reader.collapseMenuLock();
+      }
+    }
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -69,31 +86,12 @@ class _ReaderState extends State<Reader> {
 
     final chapters = context.selector((state) => state.chapters);
 
-    // Widget listWidget = NotificationListener<ScrollNotification>(
-    //   onNotification: (notification) {
-    //     if (notification is ScrollUpdateNotification) {
-    //       _scrollAccumulator += (notification.scrollDelta ?? 0.0).abs();
-    //       if (_scrollAccumulator >= _hideToolbarScrollThreshold) {
-    //         if (context.stateReader.lockMenu) {
-    //           context.reader.collapseMenuLock();
-    //         } else {
-    //           context.reader.hideToolbar();
-    //         }
-    //         _scrollAccumulator = 0.0;
-    //       }
-    //     } else if (notification is ScrollEndNotification) {
-    //       _scrollAccumulator = 0.0;
-    //     }
-    //     return false;
-    //   },
-    //   child: readMode.isVertical
-    //       ? const VerticalList()
-    //       : const HorizontalList(),
-    // );
-
-    final listWidget = readMode.isVertical
-        ? const VerticalList()
-        : const HorizontalList();
+    final listWidget = NotificationListener<ScrollNotification>(
+      onNotification: _onReaderScroll,
+      child: readMode.isVertical
+          ? const VerticalList()
+          : const HorizontalList(),
+    );
 
     return Scaffold(
       backgroundColor: context.colorScheme.surfaceContainerLowest,

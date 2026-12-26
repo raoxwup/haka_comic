@@ -58,6 +58,15 @@ void main() {
     );
   }
 
+  ReaderProvider createHorizontalReader() {
+    AppConf().readMode = ReadMode.leftToRight;
+    return createReaderProvider()
+      ..handler.mutate([
+        LocalImage(uid: 'page-1', id: 'page-1', url: 'page-1.jpg'),
+        LocalImage(uid: 'page-2', id: 'page-2', url: 'page-2.jpg'),
+      ]);
+  }
+
   Future<void> pumpMenuLock(
     WidgetTester tester, {
     required ReaderProvider readerProvider,
@@ -188,11 +197,11 @@ void main() {
   testWidgets('expanded locked MenuLock collapses when the list scrolls', (
     tester,
   ) async {
-    final readerProvider = createReaderProvider();
+    final readerProvider = createHorizontalReader();
     AppConf().menuLocked = true;
     final listStateProvider = ListStateProvider();
 
-    await pumpMenuLock(
+    await pumpReader(
       tester,
       readerProvider: readerProvider,
       listStateProvider: listStateProvider,
@@ -201,22 +210,18 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('menu_lock_button')));
     await tester.pumpAndSettle();
 
-    readerProvider.collapseMenuLock();
+    await tester.drag(find.byType(HorizontalList), const Offset(-120, 0));
     await tester.pumpAndSettle();
 
     expectMenuLockExpansion(readerProvider, expanded: false);
+    expect(listStateProvider.lockMenu, isTrue);
   });
 
   testWidgets('locked MenuLock collapses only after scroll threshold', (
     tester,
   ) async {
     AppConf().menuLocked = true;
-    AppConf().readMode = ReadMode.leftToRight;
-    final readerProvider = createReaderProvider()
-      ..handler.mutate([
-        LocalImage(uid: 'page-1', id: 'page-1', url: 'page-1.jpg'),
-        LocalImage(uid: 'page-2', id: 'page-2', url: 'page-2.jpg'),
-      ]);
+    final readerProvider = createHorizontalReader();
     final listStateProvider = ListStateProvider();
 
     await pumpReader(
@@ -239,6 +244,36 @@ void main() {
     await tester.pumpAndSettle();
 
     expectMenuLockExpansion(readerProvider, expanded: false);
+  });
+
+  testWidgets('dragging the page slider keeps the unlocked toolbar open', (
+    tester,
+  ) async {
+    final readerProvider = createHorizontalReader();
+    await pumpReader(
+      tester,
+      readerProvider: readerProvider,
+      listStateProvider: ListStateProvider(),
+    );
+    readerProvider.openOrCloseToolbar();
+    await tester.pumpAndSettle();
+
+    final slider = find.byType(Slider);
+    final track = tester.getRect(slider);
+    final gesture = await tester.startGesture(track.centerLeft);
+    await gesture.moveTo(track.centerRight);
+    await tester.pumpAndSettle();
+
+    expect(readerProvider.pageNo, 1);
+    expect(readerProvider.showToolbar, isTrue);
+    expect(slider, findsOneWidget);
+
+    await gesture.moveTo(track.centerLeft);
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(readerProvider.pageNo, 0);
+    expect(readerProvider.showToolbar, isTrue);
   });
 
   testWidgets('collapsed locked MenuLock has lower surface opacity', (
