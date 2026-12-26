@@ -12,6 +12,7 @@ class CommonTMIList extends StatelessWidget {
     super.key,
     required this.comics,
     this.pageSelectorBuilder,
+    this.emptyPage,
     this.controller,
     this.footerBuilder,
     this.contextMenu,
@@ -24,6 +25,8 @@ class CommonTMIList extends StatelessWidget {
   final List<ComicBase> comics;
 
   final Widget Function(BuildContext)? pageSelectorBuilder;
+
+  final Widget? emptyPage;
 
   final Widget Function(BuildContext)? footerBuilder;
 
@@ -43,6 +46,12 @@ class CommonTMIList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (comics.isEmpty && emptyPage != null) {
+      return SafeArea(
+        child: Center(child: SingleChildScrollView(child: emptyPage)),
+      );
+    }
+
     return TMIList(
       controller: controller,
       itemCount: comics.length,

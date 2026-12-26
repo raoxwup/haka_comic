@@ -36,6 +36,7 @@ class Comics extends StatefulWidget {
 class _ComicsState extends State<Comics> with RequestMixin, PaginationMixin {
   ComicSortType sortType = ComicSortType.dd;
   int page = 1;
+  List<Doc> _currentPageDocs = const [];
 
   late final handler = fetchComics.useRequest(
     defaultParams: ComicsPayload(
@@ -48,6 +49,8 @@ class _ComicsState extends State<Comics> with RequestMixin, PaginationMixin {
       ct: widget.ct,
     ),
     onSuccess: (data, _) {
+      // reducer 合并历史数据前，保留当页漫画用于判断是否全部被屏蔽。
+      _currentPageDocs = data.comics.docs;
       Log.i("Fetch comics success", data.toString());
     },
     onError: (e, _) {
@@ -68,6 +71,7 @@ class _ComicsState extends State<Comics> with RequestMixin, PaginationMixin {
 
   @override
   Future<void> loadMore() async {
+    if (handler.state.loading) return;
     final pages = handler.state.data?.comics.pages ?? 1;
     if (page >= pages) return;
     await _onPageChange(page + 1);
@@ -109,6 +113,12 @@ class _ComicsState extends State<Comics> with RequestMixin, PaginationMixin {
         RequestState(:final data) when data != null => CommonTMIList(
           controller: pagination ? null : scrollController,
           comics: context.filtered(data.comics.docs),
+          emptyPage: pagination
+              ? ComicPagePrompt(
+                  isPageBlocked: data.comics.docs.isNotEmpty,
+                  onLoadMore: page < data.comics.pages ? loadMore : null,
+                )
+              : null,
           pageSelectorBuilder: pagination
               ? (context) {
                   return PageSelector(
@@ -120,10 +130,13 @@ class _ComicsState extends State<Comics> with RequestMixin, PaginationMixin {
               : null,
           footerBuilder: pagination
               ? null
-              : (context) {
-                  final loading = handler.state.loading;
-                  return CommonPaginationFooter(loading: loading);
-                },
+              : (context) => CommonPaginationFooter(
+                  loading: handler.state.loading,
+                  isPageBlocked:
+                      _currentPageDocs.isNotEmpty &&
+                      context.filtered(_currentPageDocs).isEmpty,
+                  onLoadMore: page < data.comics.pages ? loadMore : null,
+                ),
         ),
         Error(:final error) => ErrorPage(
           errorMessage: error.toString(),
