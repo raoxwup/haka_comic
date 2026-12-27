@@ -141,6 +141,8 @@ class _ReaderBottomState extends State<ReaderBottom>
                   tooltip: '平滑滚动',
                   icon: const Icon(Icons.keyboard_double_arrow_down),
                 ),
+              if (context.selector((p) => p.showToolbar))
+                const Expanded(child: _ReadingPosition()),
             ],
           ),
         ),
@@ -234,6 +236,39 @@ class _ReaderBottomState extends State<ReaderBottom>
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ReadingPosition extends StatelessWidget {
+  const _ReadingPosition();
+
+  @override
+  Widget build(BuildContext context) {
+    final chapter = context.selector((p) => p.chapter.order);
+    final page = context.selector((p) => p.pageNo) + 1;
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerRight,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: ShapeDecoration(
+            color: context.colorScheme.secondary,
+            shape: const StadiumBorder(),
+          ),
+          child: Text(
+            'Ep.$chapter p.$page',
+            semanticsLabel: '第$chapter章，第$page页',
+            style: context.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+              color: context.colorScheme.onSecondary,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
