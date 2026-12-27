@@ -115,8 +115,7 @@ class _CommentsPageState extends State<CommentsPage>
           manual: true,
           onSuccess: (data, _) {
             Log.i('Send comment success', 'comment');
-            _refresh();
-            context.pop();
+            if (mounted) _refresh();
           },
           onError: (e, _) {
             Log.e('Send comment error', error: e);

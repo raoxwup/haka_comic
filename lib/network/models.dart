@@ -80,31 +80,48 @@ class ImageDetail {
     return null;
   }
 
-  String normalizeUrl(String url) {
-    final uri = Uri.parse(url);
+  String get directUrl => _urlForApi(Api.picacomic);
 
-    final normalizedPath = uri.path.replaceAll(RegExp(r'/+'), '/');
-
-    return uri.replace(path: normalizedPath).toString();
-  }
-
-  // 直连
-  String get directUrl => normalizeUrl(
-    fileServer.contains('static')
-        ? '$fileServer/$path'
-        : '$fileServer/static/$path',
-  );
-
-  // web代理
-  String get proxyUrl => directUrl.replaceFirst('picacomic', 'go2778');
-
-  String get url => AppConf().api == Api.picacomic ? directUrl : proxyUrl;
+  String get url => _urlForApi(AppConf().api);
 
   String get cacheKey => path;
 
-  String getIsolateDownloadUrl(Api api) {
-    return api == Api.picacomic ? directUrl : proxyUrl;
+  // 下载 Isolate 不共享主 Isolate 的 AppConf，使用任务读取的线路。
+  String getIsolateDownloadUrl(Api api) => _urlForApi(api);
+
+  String _urlForApi(Api api) {
+    final uri = Uri.parse(
+      fileServer.contains('static')
+          ? '$fileServer/$path'
+          : '$fileServer/static/$path',
+    );
+    final domain = Api.picacomic.imageUrl;
+    final host = uri.host;
+    String? proxyHost;
+    if (api.type == ApiType.proxy &&
+        (host == domain || host.endsWith('.$domain'))) {
+      proxyHost = host.substring(0, host.length - domain.length) + api.imageUrl;
+    }
+
+    final normalizedPath = uri.path.replaceAll(RegExp(r'/+'), '/');
+    return uri.replace(host: proxyHost, path: normalizedPath).toString();
   }
+}
+
+// 服务端的默认头像可能只有文件名，没有可用的图片服务器。
+ImageDetail? _avatarFromJson(Object? value) {
+  if (value is! Map<String, dynamic>) return null;
+  final server = value['fileServer'];
+  final path = value['path'];
+  if (server is! String || server.trim().isEmpty) return null;
+  if (path is! String || path.trim().isEmpty) return null;
+
+  final name = value['originalName'];
+  return ImageDetail(
+    fileServer: server,
+    path: path,
+    originalName: name is String ? name : '',
+  );
 }
 
 @JsonSerializable()
@@ -264,6 +281,22 @@ class Doc extends ComicBase {
   factory Doc.fromJson(Map<String, dynamic> json) => _$DocFromJson(json);
 
   Map<String, dynamic> toJson() => _$DocToJson(this);
+
+  Doc copyWith({int? totalLikes, int? likesCount}) => Doc(
+    author: author,
+    categories: categories,
+    epsCount: epsCount,
+    finished: finished,
+    id: id,
+    likesCount: likesCount ?? this.likesCount,
+    pagesCount: pagesCount,
+    thumb: thumb,
+    title: title,
+    totalLikes: totalLikes ?? this.totalLikes,
+    totalViews: totalViews,
+    uid: uid,
+    tags: tags,
+  );
 }
 
 @freezed
@@ -307,6 +340,7 @@ class Creator {
 
   final String role;
 
+  @JsonKey(fromJson: _avatarFromJson)
   final ImageDetail? avatar;
 
   final List<String> characters;
@@ -1160,6 +1194,7 @@ class User {
   @JsonKey(defaultValue: "")
   final String created_at;
 
+  @JsonKey(fromJson: _avatarFromJson)
   final ImageDetail? avatar;
 
   @JsonKey(defaultValue: false)

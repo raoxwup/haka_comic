@@ -97,6 +97,7 @@ class ComicDownloadTask {
   final DownloadComic comic;
   final List<DownloadChapter> chapters;
   final DownloadTaskSource source;
+  DateTime lastChapterAddedAt;
 
   int total = 0;
   int completed = 0;
@@ -106,7 +107,20 @@ class ComicDownloadTask {
     required this.comic,
     required this.chapters,
     this.source = DownloadTaskSource.download,
-  });
+    DateTime? lastChapterAddedAt,
+  }) : lastChapterAddedAt = (lastChapterAddedAt ?? DateTime.now()).toUtc();
+
+  bool mergeNewChapters(ComicDownloadTask incoming) {
+    final ids = chapters.map((chapter) => chapter.id).toSet();
+    final additions = incoming.chapters
+        .where((chapter) => ids.add(chapter.id))
+        .toList();
+    if (additions.isEmpty) return false;
+
+    chapters.addAll(additions);
+    lastChapterAddedAt = incoming.lastChapterAddedAt;
+    return true;
+  }
 }
 
 /// 下载任务状态

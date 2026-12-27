@@ -35,8 +35,11 @@ class _SideSheetTransition extends StatefulWidget {
 class _SideSheetTransitionState extends State<_SideSheetTransition> {
   bool _closing = false;
 
+  // 从面板内部返回时，滑出的面板会露出遮罩。退出期间遮罩只拦截点击。
+  bool get _canDismiss => !_closing && widget.animation.isForwardOrCompleted;
+
   void _close() {
-    if (_closing) return;
+    if (!_canDismiss) return;
 
     final router = GoRouter.of(context);
     if (!router.canPop()) return;
@@ -73,10 +76,9 @@ class _SideSheetTransitionState extends State<_SideSheetTransition> {
               begin: Colors.transparent,
               end: Colors.black54,
             ).animate(curvedAnimation),
-            dismissible: !_closing,
-            semanticsLabel: MaterialLocalizations.of(
-              context,
-            ).modalBarrierDismissLabel,
+            dismissible: _canDismiss,
+            semanticsLabel: MaterialLocalizations.of(context)
+                .modalBarrierDismissLabel,
             onDismiss: _close,
           ),
         ),

@@ -92,9 +92,7 @@ Map<String, dynamic> _$DocToJson(Doc instance) => <String, dynamic>{
 
 Creator _$CreatorFromJson(Map<String, dynamic> json) => Creator(
   id: json['_id'] as String,
-  avatar: json['avatar'] == null
-      ? null
-      : ImageDetail.fromJson(json['avatar'] as Map<String, dynamic>),
+  avatar: _avatarFromJson(json['avatar']),
   characters: (json['characters'] as List<dynamic>)
       .map((e) => e as String)
       .toList(),
@@ -490,9 +488,7 @@ User _$UserFromJson(Map<String, dynamic> json) => User(
           .toList() ??
       [],
   created_at: json['created_at'] as String? ?? '',
-  avatar: json['avatar'] == null
-      ? null
-      : ImageDetail.fromJson(json['avatar'] as Map<String, dynamic>),
+  avatar: _avatarFromJson(json['avatar']),
   isPunched: json['isPunched'] as bool? ?? false,
   character: json['character'] as String? ?? '',
   comicsUploaded: (json['comicsUploaded'] as num?)?.toInt() ?? 0,

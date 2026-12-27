@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:haka_comic/network/models.dart';
 import 'package:haka_comic/utils/common.dart';
 import 'package:haka_comic/utils/extension.dart';
-import 'package:haka_comic/widgets/ui_image.dart';
+import 'package:haka_comic/widgets/ui_avatar.dart';
 
 class ComicCreator extends StatelessWidget {
   const ComicCreator({
@@ -32,13 +32,7 @@ class ComicCreator extends StatelessWidget {
         child: Row(
           spacing: 8,
           children: [
-            UiImage(
-              shape: .circle,
-              url: creator?.avatar?.url ?? '',
-              cacheKey: creator?.avatar?.cacheKey,
-              width: 40,
-              height: 40,
-            ),
+            UiAvatar(source: creator?.avatar, size: 40),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 5,

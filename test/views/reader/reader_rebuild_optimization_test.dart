@@ -84,6 +84,34 @@ void main() {
     expect(find.byType(PageSlider), findsNothing);
   });
 
+  testWidgets(
+    'reading position fits beside the buttons and follows navigation',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 600);
+      addTearDown(tester.view.reset);
+      final reader = createReaderProvider()..showToolbar = true;
+      await tester.pumpWidget(
+        withReaderProviders(reader: reader, child: const ReaderBottom()),
+      );
+      expect(find.text('Ep.1 p.1'), findsOneWidget);
+
+      reader.pageNo = 2;
+      await tester.pump();
+      final label = find.text('Ep.1 p.3');
+      final button = find.byIcon(Icons.keyboard_double_arrow_down);
+      expect(
+        tester.getRect(label).left,
+        greaterThan(tester.getRect(button).right),
+      );
+      expect(tester.getCenter(label).dy, tester.getCenter(button).dy);
+
+      reader.goNext();
+      await tester.pump();
+      expect(find.text('Ep.2 p.1'), findsOneWidget);
+    },
+  );
+
   for (final width in [400.0, 800.0]) {
     testWidgets(
       'toolbar sliders are accessible after the slide at width $width',
